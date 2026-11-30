@@ -348,6 +348,18 @@ class CustomSalesOrder(SalesOrder):
 			return
 
 		new_names = {row.name for row in self.items if row.name}
+		tr_fields = ("item_code", "qty", "custom_cost", "description", "custom_ntr", "custom_pv_no")
+		new_rows = {row.name: row for row in self.items if row.name}
+		for old_row in old_doc.items:
+			if not (old_row.get("custom_ntr") or old_row.get("custom_pv_no")):
+				continue
+			row = new_rows.get(old_row.name)
+			if not row or any((row.get(f) or "") != (old_row.get(f) or "") for f in tr_fields):
+				frappe.throw(
+					_("Row {0}: Cannot edit or delete item because it is used in TR/PV.").format(old_row.idx),
+					title=_("Locked Item"),
+				)
+
 		for old_row in old_doc.items:
 			if (old_row.custom_purchase_invoice or old_row.custom_customer_invoice) and old_row.name not in new_names:
 				frappe.throw(

@@ -1,6 +1,7 @@
 import json
 
 import frappe
+from frappe import _
 from frappe.utils import flt
 
 
@@ -20,7 +21,13 @@ def get_used_so_item_details(so_name):
 		(so_name, so_name),
 		as_list=True,
 	)
-	return [row[0] for row in used]
+	used_by_tr_or_pv = frappe.get_all(
+		"Sales Order Item",
+		filters={"parent": so_name},
+		or_filters={"custom_ntr": ["is", "set"], "custom_pv_no": ["is", "set"]},
+		pluck="name",
+	)
+	return list({row[0] for row in used} | set(used_by_tr_or_pv))
 
 
 @frappe.whitelist()
@@ -56,19 +63,7 @@ def sales_order_query(
 	result = []
 	for d in data:
 		total = frappe.db.count("Sales Order Item", {"parent": d.name})
-		used = frappe.db.sql(
-			"""
-			SELECT COUNT(DISTINCT pii.custom_so_detail)
-			FROM `tabPurchase Invoice Item` pii
-			JOIN `tabPurchase Invoice` pi ON pi.name = pii.parent
-			JOIN `tabSales Order Item` soi ON soi.name = pii.custom_so_detail
-			WHERE pii.custom_customer_order = %s
-			  AND pi.docstatus != 2
-			  AND IFNULL(pii.custom_so_detail, '') != ''
-			  AND soi.parent = %s
-			""",
-			(d.name, d.name),
-		)[0][0]
+		used = len(get_used_so_item_details(d.name))
 		available = total - used
 		if available <= 0:
 			continue
@@ -97,6 +92,8 @@ def make_purchase_invoice(source_name, target_doc=None, args=None):
 
 	for row in source.items:
 		if selected_items and row.name not in selected_items:
+			continue
+		if row.custom_ntr or row.custom_pv_no:
 			continue
 
 		rate = flt(row.custom_cost)
@@ -169,7 +166,28 @@ def _clear_so_item_links(doc):
 		)
 
 
+def _check_not_in_tr_or_pv(doc):
+	for item in doc.items:
+		if not item.custom_so_detail:
+			continue
+
+		so_item = frappe.db.get_value(
+			"Sales Order Item",
+			item.custom_so_detail,
+			["custom_ntr", "custom_pv_no"],
+			as_dict=True,
+			for_update=True,
+		)
+		if so_item and (so_item.custom_pv_no or so_item.custom_ntr):
+			frappe.throw(
+				_("Row {0}: Item exists in TR/PV {1}").format(
+					item.idx, so_item.custom_pv_no or so_item.custom_ntr
+				)
+			)
+
+
 def update_sales_order_costs(doc, method=None):
+	_check_not_in_tr_or_pv(doc)
 	for item in doc.items:
 		if not item.custom_so_detail:
 			continue

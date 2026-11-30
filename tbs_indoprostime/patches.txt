@@ -5,3 +5,4 @@
 #[post_model_sync]
 tbs_indoprostime.patches.lock_so_item_fields
 tbs_indoprostime.patches.update_so_item_read_only_depends_on
+tbs_indoprostime.patches.add_tr_pv_so_item_fields
