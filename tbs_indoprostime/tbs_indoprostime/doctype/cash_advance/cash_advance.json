@@ -12,6 +12,7 @@
   "employee",
   "employee_name",
   "status",
+  "branch",
   "section_accounts",
   "currency",
   "conversion_rate",
@@ -92,6 +93,13 @@
    "no_copy": 1,
    "options": "Draft\nUnsettled\nPartly Settled\nClosed\nCancelled",
    "read_only": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Branch",
+   "options": "Branch"
   },
   {
    "fieldname": "section_accounts",
@@ -208,7 +216,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 17:00:00.000000",
+ "modified": "2026-12-01 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Cash Advance",
