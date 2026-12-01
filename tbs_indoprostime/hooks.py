@@ -280,8 +280,8 @@ fixtures = [
     {"dt": "Server Script"},
     
     # 4. Workflow & State
-    {"dt": "Workflow"},
-    {"dt": "Workflow State"},
+    # {"dt": "Workflow"},
+    # {"dt": "Workflow State"},
     
     # 5. Print Format
     {"dt": "Print Format"},
@@ -315,4 +315,5 @@ fixtures = [
     # 10. Role & Module Profile
     # {"dt": "Role"},
     # {"dt": "Module Profile"},
+    {"dt": "Sidebar Menu"},
 ]
