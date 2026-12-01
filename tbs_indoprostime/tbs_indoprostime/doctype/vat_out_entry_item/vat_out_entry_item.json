@@ -1,0 +1,92 @@
+{
+ "creation": "2026-12-01 14:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "sales_invoice",
+  "posting_date",
+  "customer_name",
+  "ppn_amount",
+  "tax_invoice_no",
+  "tax_invoice_date",
+  "tax_dpp",
+  "tax_vat"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Invoice Date",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Customer",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "ppn_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "PPN (Invoice)",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "tax_invoice_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tax Invoice No"
+  },
+  {
+   "columns": 1,
+   "fieldname": "tax_invoice_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Tax Invoice Date"
+  },
+  {
+   "columns": 1,
+   "fieldname": "tax_dpp",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "DPP (Coretax)",
+   "options": "Company:company:default_currency"
+  },
+  {
+   "columns": 1,
+   "fieldname": "tax_vat",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "PPN (Coretax)",
+   "options": "Company:company:default_currency"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-01 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "TBS Indoprostime",
+ "name": "VAT Out Entry Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

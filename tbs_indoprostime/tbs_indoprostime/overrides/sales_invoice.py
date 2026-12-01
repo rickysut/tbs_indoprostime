@@ -4,9 +4,32 @@
 import frappe
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
+from tbs_indoprostime.tbs_indoprostime.utils import sales_tax
+
 
 class CustomSalesInvoice(SalesInvoice):
 	"""Custom Sales Invoice controller for TBS Indoprostime app."""
+
+	def validate(self):
+		super().validate()
+		sales_tax.validate_tax_invoice_no(self)
+
+	def before_update_after_submit(self):
+		sales_tax.validate_tax_invoice_no(self)
+		sales_tax.validate_tax_data_not_in_skb(self)
+
+	def calculate_taxes_and_totals(self):
+		# Only while a draft is saved or submitted. Opening invoices carry no tax.
+		apply = self.get("_action") in ("save", "submit") and self.is_opening != "Yes"
+		if apply:
+			sales_tax.prepare_taxes(self)
+		super().calculate_taxes_and_totals()
+		if not apply:
+			return
+		pph_changed = sales_tax.set_pph23(self)
+		materai_changed = sales_tax.set_materai(self)
+		if pph_changed or materai_changed:
+			super().calculate_taxes_and_totals()
 
 	def on_submit(self):
 		super().on_submit()

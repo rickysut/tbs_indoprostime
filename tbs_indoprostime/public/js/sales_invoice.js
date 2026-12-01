@@ -39,7 +39,6 @@ function apply_horizontal_layout(frm) {
 		"tax_category",
 		"shipping_rule",
 		"taxes_and_charges",
-		"total_taxes_and_charges",
 		"tax_id"
 	];
 

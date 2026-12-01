@@ -1,0 +1,158 @@
+{
+ "creation": "2026-12-01 16:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "sales_invoice",
+  "posting_date",
+  "tax_invoice_no",
+  "tax_invoice_date",
+  "notes",
+  "column_break_1",
+  "invoice_currency",
+  "invoice_amount",
+  "section_amount",
+  "subtotal",
+  "dpp",
+  "ppn",
+  "column_break_2",
+  "pph_amount",
+  "materai_amount",
+  "grand_total"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fetch_from": "sales_invoice.posting_date",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Invoice Date",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fetch_from": "sales_invoice.custom_tax_invoice_no",
+   "fieldname": "tax_invoice_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tax Invoice No",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "sales_invoice.custom_tax_invoice_date",
+   "fieldname": "tax_invoice_date",
+   "fieldtype": "Date",
+   "label": "Tax Invoice Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Data",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "sales_invoice.currency",
+   "fieldname": "invoice_currency",
+   "fieldtype": "Link",
+   "label": "Invoice Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "sales_invoice.grand_total",
+   "fieldname": "invoice_amount",
+   "fieldtype": "Currency",
+   "label": "Invoice Amount",
+   "options": "invoice_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_amount",
+   "fieldtype": "Section Break",
+   "label": "Amounts"
+  },
+  {
+   "fieldname": "subtotal",
+   "fieldtype": "Currency",
+   "label": "Subtotal",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fetch_from": "sales_invoice.custom_tax_dpp",
+   "fieldname": "dpp",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "DPP",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fetch_from": "sales_invoice.custom_tax_vat",
+   "fieldname": "ppn",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "PPN",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "pph_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "PPh 23",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "materai_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Materai",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "grand_total",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Total",
+   "options": "currency",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-01 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "TBS Indoprostime",
+ "name": "SKB Invoice Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

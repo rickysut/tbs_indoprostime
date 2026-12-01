@@ -6,3 +6,6 @@
 tbs_indoprostime.patches.lock_so_item_fields
 tbs_indoprostime.patches.update_so_item_read_only_depends_on
 tbs_indoprostime.patches.add_tr_pv_so_item_fields
+tbs_indoprostime.patches.add_ttf_sales_invoice_field
+tbs_indoprostime.patches.add_sales_tax_fields
+tbs_indoprostime.patches.add_skb_fields
