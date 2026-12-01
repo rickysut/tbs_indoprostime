@@ -6,12 +6,20 @@ frappe.ui.form.on("Temporary Receipt", {
 			return { filters };
 		});
 		for (const fieldname of ["gl_cash", "gl_tr"]) {
-			frm.set_query(fieldname, () => ({ filters: { is_group: 0 } }));
+			frm.set_query(fieldname, () => ({
+				filters: { is_group: 0, company: frm.doc.company, account_type: ["in", ["Cash", "Bank"]] },
+			}));
 		}
+		frm.set_query("cost_center", () => ({
+			filters: { is_group: 0, company: frm.doc.company },
+		}));
 	},
 
 	onload(frm) {
 		frm.ignore_doctypes_on_cancel_all = ["Sales Order"];
+		if (frm.is_new() && !frm.doc.company) {
+			frm.set_value("company", frappe.defaults.get_user_default("Company"));
+		}
 	},
 
 	sales_order(frm) {

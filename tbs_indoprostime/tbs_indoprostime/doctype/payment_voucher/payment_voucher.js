@@ -1,13 +1,26 @@
 frappe.ui.form.on("Payment Voucher", {
 	setup(frm) {
-		frm.set_query("gl_tr", () => ({ filters: { is_group: 0 } }));
+		frm.set_query("expense_account", "items", () => ({
+			filters: { is_group: 0, company: frm.doc.company },
+		}));
+		frm.set_query("cost_center", "items", () => ({
+			filters: { is_group: 0, company: frm.doc.company },
+		}));
 		frm.set_query("temporary_receipt", "items", () => ({
-			filters: { docstatus: 1, staff: frm.doc.staff, currency: frm.doc.currency },
+			filters: {
+				docstatus: 1,
+				company: frm.doc.company,
+				staff: frm.doc.staff,
+				currency: frm.doc.currency,
+			},
 		}));
 	},
 
 	onload(frm) {
 		frm.ignore_doctypes_on_cancel_all = ["Sales Order", "Temporary Receipt"];
+		if (frm.is_new() && !frm.doc.company) {
+			frm.set_value("company", frappe.defaults.get_user_default("Company"));
+		}
 	},
 
 	refresh(frm) {

@@ -9,6 +9,8 @@
   "sales_order",
   "item_code",
   "description",
+  "expense_account",
+  "cost_center",
   "cost",
   "job_no",
   "tr_detail",
@@ -52,6 +54,21 @@
   },
   {
    "columns": 2,
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Expense Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "columns": 2,
    "fieldname": "cost",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -83,7 +100,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Payment Voucher Item",

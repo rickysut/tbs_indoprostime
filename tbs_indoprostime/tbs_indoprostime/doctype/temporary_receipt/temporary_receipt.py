@@ -1,11 +1,30 @@
 import frappe
+from erpnext.accounts.general_ledger import make_gl_entries
+from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.model.document import Document
 from frappe.utils import flt, now
 
+from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
+	base_amount,
+	get_default_cost_center,
+	gl_pair,
+	reverse_gl_entries,
+	validate_account,
+	validate_exchange_rate,
+)
 
-class TemporaryReceipt(Document):
+
+class TemporaryReceipt(AccountsController):
+	"""Uang muka operasional per Sales Order.
+
+	Jurnal mengikuti status: dibuat saat Paid, ditutup saat Posted, dibalik saat Cancelled.
+	"""
+
 	def validate(self):
+		validate_exchange_rate(self, "exchange_rate")
+		self.cost_center = self.cost_center or get_default_cost_center(self.company)
+		validate_account(self, self.gl_cash, _("GL Cash"))
+		validate_account(self, self.gl_tr, _("GL TR"))
 		self.validate_items()
 		self.total_tr = sum(flt(row.tr_cost) for row in self.items)
 		self.total_pv = 0
@@ -69,6 +88,7 @@ class TemporaryReceipt(Document):
 			self.status = "Paid" if self.paid_date else "Unpaid"
 
 	def on_update_after_submit(self):
+		self.sync_gl_entries()
 		old = self.get_doc_before_save()
 		if self.cancel_date and not old.cancel_date:
 			self.release_so_items(self.items)
@@ -85,11 +105,69 @@ class TemporaryReceipt(Document):
 		self.status = "Void"
 
 	def on_cancel(self):
-		self.ignore_linked_doctypes = ("Sales Order",)
+		super().on_cancel()
+		self.ignore_linked_doctypes = ("Sales Order", "GL Entry")
+		self.sync_gl_entries()
 		self.release_so_items(self.items)
 
 	def on_trash(self):
 		self.release_so_items(self.items)
+
+	def get_gl_state(self):
+		"""Which set of journal entries this TR should have right now."""
+		if self.docstatus == 2 or self.cancel_date or not self.paid_date:
+			return ""
+		return "paid+closed" if self.posted_date else "paid"
+
+	def sync_gl_entries(self):
+		"""Post, repost or reverse the journal so it matches the current status."""
+		state = self.get_gl_state()
+		if state == (self.gl_state or ""):
+			return
+
+		if self.gl_state:
+			reverse_gl_entries(self)
+
+		entries = self.build_gl_entries(state)
+		if entries:
+			make_gl_entries(entries)
+
+		self.db_set("gl_state", state, update_modified=False)
+
+	def build_gl_entries(self, state):
+		if not state:
+			return []
+
+		validate_exchange_rate(self, "exchange_rate")
+		precision = self.precision("total_tr")
+		remarks = _("TR {0} for {1}").format(self.name, self.staff_name or self.staff)
+
+		# Cash handed to the staff
+		entries = gl_pair(
+			self,
+			debit_account=self.gl_tr,
+			credit_account=self.gl_cash,
+			amount=base_amount(self, self.total_tr, precision),
+			posting_date=self.paid_date,
+			remarks=remarks,
+		)
+
+		if state == "paid+closed":
+			difference = flt(self.total_tr) - flt(self.total_pv)
+			if difference:
+				amount = base_amount(self, abs(difference), precision)
+				# A positive difference is cash coming back from the staff
+				debit, credit = (self.gl_cash, self.gl_tr) if difference > 0 else (self.gl_tr, self.gl_cash)
+				entries += gl_pair(
+					self,
+					debit_account=debit,
+					credit_account=credit,
+					amount=amount,
+					posting_date=self.posted_date,
+					remarks=remarks,
+				)
+
+		return entries
 
 	def stamp_so_items(self):
 		for row in self.items:

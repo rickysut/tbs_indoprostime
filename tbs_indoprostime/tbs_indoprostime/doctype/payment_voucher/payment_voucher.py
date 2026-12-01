@@ -1,28 +1,71 @@
 import frappe
+from erpnext.accounts.general_ledger import make_gl_entries
+from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.model.document import Document
 from frappe.utils import flt
 
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import set_so_item
+from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
+	base_amount,
+	get_default_cost_center,
+	reverse_gl_entries,
+	validate_account,
+	validate_exchange_rate,
+)
 
 
-class PaymentVoucher(Document):
+class PaymentVoucher(AccountsController):
+	"""Pertanggungjawaban Temporary Receipt. Biaya dibebankan, uang muka berkurang."""
+
 	def validate(self):
+		validate_exchange_rate(self, "exchange_rate")
 		used = set()
+		tr_accounts = set()
 		for row in self.items:
 			if flt(row.cost) <= 0:
 				frappe.throw(_("Row {0}: Cost must be greater than 0").format(row.idx))
 			if row.tr_detail in used:
 				frappe.throw(_("Row {0}: TR item is selected twice").format(row.idx))
 			used.add(row.tr_detail)
-			self.set_tr_values(row)
+			tr_accounts.add(self.set_tr_values(row))
 		self.total_amount = sum(flt(row.cost) for row in self.items)
+		self.set_accounts(tr_accounts)
+
+	def set_accounts(self, tr_accounts):
+		"""The TR account comes from the receipts, the expense account from the item."""
+		if len(tr_accounts) > 1:
+			frappe.throw(_("The selected TRs use different GL TR accounts"))
+		self.gl_tr = tr_accounts.pop() if tr_accounts else None
+		validate_account(self, self.gl_tr, _("GL TR"))
+
+		cost_centers = get_sales_order_cost_centers([row.sales_order for row in self.items])
+		default_cost_center = get_default_cost_center(self.company)
+
+		for row in self.items:
+			if not row.expense_account and row.item_code:
+				row.expense_account = get_item_expense_account(row.item_code, self.company)
+			if not row.expense_account:
+				frappe.throw(_("Row {0}: Expense Account is required").format(row.idx))
+			validate_account(self, row.expense_account, _("Row {0}: Expense Account").format(row.idx))
+			row.cost_center = (
+				row.cost_center or cost_centers.get(row.sales_order) or default_cost_center
+			)
 
 	def set_tr_values(self, row):
 		tr = frappe.db.get_value(
 			"Temporary Receipt",
 			row.temporary_receipt,
-			["docstatus", "staff", "currency", "sales_order", "paid_date", "cancel_date", "posted_date"],
+			[
+				"docstatus",
+				"company",
+				"staff",
+				"currency",
+				"sales_order",
+				"gl_tr",
+				"paid_date",
+				"cancel_date",
+				"posted_date",
+			],
 			as_dict=True,
 			for_update=True,
 		)
@@ -32,9 +75,11 @@ class PaymentVoucher(Document):
 					row.idx, row.temporary_receipt
 				)
 			)
-		if tr.staff != self.staff or tr.currency != self.currency:
+		if tr.staff != self.staff or tr.currency != self.currency or tr.company != self.company:
 			frappe.throw(
-				_("Row {0}: Staff and Currency must match TR {1}").format(row.idx, row.temporary_receipt)
+				_("Row {0}: Company, Staff and Currency must match TR {1}").format(
+					row.idx, row.temporary_receipt
+				)
 			)
 
 		tr_item = frappe.db.get_value(
@@ -47,9 +92,11 @@ class PaymentVoucher(Document):
 			frappe.throw(_("Row {0}: Use Get TR Items to select the TR item").format(row.idx))
 		row.update(tr_item)
 		row.sales_order = tr.sales_order
+		return tr.gl_tr
 
 	def on_submit(self):
 		self.update_linked_documents()
+		make_gl_entries(self.build_gl_entries())
 
 	def before_cancel(self):
 		for name in {row.temporary_receipt for row in self.items}:
@@ -57,14 +104,64 @@ class PaymentVoucher(Document):
 				frappe.throw(_("Cannot void PV: TR {0} has been posted").format(name))
 
 	def on_cancel(self):
-		self.ignore_linked_doctypes = ("Sales Order", "Temporary Receipt")
+		super().on_cancel()
+		self.ignore_linked_doctypes = ("Sales Order", "Temporary Receipt", "GL Entry")
 		self.update_linked_documents()
+		reverse_gl_entries(self)
+
+	def build_gl_entries(self):
+		"""Charge each expense account and reduce the advance held by the staff."""
+		precision = self.precision("total_amount")
+		remarks = _("PV {0} for {1}").format(self.name, self.staff_name or self.staff)
+		entries = [
+			self.get_gl_dict(
+				{
+					"posting_date": self.transaction_date,
+					"account": row.expense_account,
+					"debit": base_amount(self, row.cost, precision),
+					"against": self.gl_tr,
+					"cost_center": row.cost_center,
+					"remarks": row.description or remarks,
+					"project": None,
+				}
+			)
+			for row in self.items
+		]
+		entries.append(
+			self.get_gl_dict(
+				{
+					"posting_date": self.transaction_date,
+					"account": self.gl_tr,
+					"credit": base_amount(self, self.total_amount, precision),
+					"against": self.staff,
+					"cost_center": get_default_cost_center(self.company),
+					"remarks": remarks,
+				}
+			)
+		)
+		return entries
 
 	def update_linked_documents(self):
 		for row in self.items:
 			update_tr_item(row.tr_detail)
 		for name in {row.temporary_receipt for row in self.items}:
 			update_tr_totals(name)
+
+
+def get_item_expense_account(item_code, company):
+	return frappe.db.get_value(
+		"Item Default", {"parent": item_code, "company": company}, "expense_account"
+	)
+
+
+def get_sales_order_cost_centers(names):
+	names = [name for name in names if name]
+	if not names:
+		return {}
+	rows = frappe.get_all(
+		"Sales Order", filters={"name": ("in", names)}, fields=["name", "cost_center"]
+	)
+	return {row.name: row.cost_center for row in rows}
 
 
 def update_tr_item(tr_detail):
@@ -129,6 +226,12 @@ def get_tr_items(staff, currency):
 		fields=["name", "parent", "so_detail", "item_code", "description", "job_no", "tr_cost", "pv_cost"],
 		order_by="parent, idx",
 	)
+	rows = [d for d in rows if flt(d.tr_cost) > flt(d.pv_cost)]
+
+	company = frappe.db.get_value("Temporary Receipt", receipts[0].name, "company")
+	cost_centers = get_sales_order_cost_centers(list(sales_orders.values()))
+	default_cost_center = get_default_cost_center(company)
+
 	return [
 		{
 			"temporary_receipt": d.parent,
@@ -139,7 +242,8 @@ def get_tr_items(staff, currency):
 			"description": d.description,
 			"job_no": d.job_no,
 			"cost": flt(d.tr_cost) - flt(d.pv_cost),
+			"expense_account": get_item_expense_account(d.item_code, company) if d.item_code else None,
+			"cost_center": cost_centers.get(sales_orders[d.parent]) or default_cost_center,
 		}
 		for d in rows
-		if flt(d.tr_cost) > flt(d.pv_cost)
 	]
