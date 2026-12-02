@@ -21,6 +21,7 @@ frappe.ui.form.on("Tanda Terima Faktur", {
 		if (frm.doc.docstatus === 0) {
 			frm.add_custom_button(__("Get Invoices"), () => get_invoices(frm));
 		}
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 
 	company: clear_items,

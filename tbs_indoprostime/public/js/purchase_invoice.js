@@ -21,30 +21,9 @@ frappe.ui.form.on("Purchase Invoice", {
 		override_items_add_row(frm);
 		hide_add_multiple_button(frm);
 		hide_create_purchase_receipt(frm);
-		apply_horizontal_layout(frm);
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 });
-
-function apply_horizontal_layout(frm) {
-	const fields_to_align = [
-		// Tambahkan fieldname di sini, contoh:
-		"supplier",
-		"supplier_name",
-		"posting_date",
-		"posting_time",
-		"due_date",
-		"custom_division",
-		"custom_branch",
-		"total_qty",
-		"total"
-	];
-
-	if (!fields_to_align.length) return;
-
-	setTimeout(() => {
-		apply_horizontal_alignment(frm, fields_to_align);
-	}, 700);
-}
 
 // Hide link tertentu di tab Connections
 function hide_unwanted_connections(frm) {
@@ -336,61 +315,4 @@ function hide_create_purchase_receipt(frm) {
 			// tombol tidak ditemukan, abaikan
 		}
 	}, 1200);
-}
-
-function apply_horizontal_alignment(frm, fields_to_align) {
-	fields_to_align.forEach((field_name) => {
-		let f = frm.get_field(field_name);
-		if (f) {
-			f.$wrapper.find(".form-group").attr("style", function (i, s) {
-				return (
-					(s || "") +
-					"display: flex !important; flex-direction: row !important; align-items: center !important; gap: 10px !important; margin-bottom: 2px !important; margin-top: 0px !important; padding-top: 0px !important;"
-				);
-			});
-
-			f.$wrapper.find(".control-label").attr("style", function (i, s) {
-				let ret =
-					"flex: 0 0 140px !important; min-width: 140px !important; margin-bottom: 12px !important; text-align: left !important; font-weight: normal !important;";
-
-				return (s || "") + ret;
-			});
-
-			f.$wrapper.find(".control-input-wrapper").css({
-				flex: "1",
-				width: "100%",
-				"margin-top": "0px",
-			});
-
-			let is_numeric = ["Currency", "Float", "Int", "Percent"].includes(f.df.fieldtype);
-			let alignment = is_numeric ? "right" : "left";
-
-			f.$wrapper
-				.find("input, select, .input-with-feedback, .control-value")
-				.attr("style", function (i, s) {
-					let style_extra = `width: 100% !important; max-width: 100% !important; height: 28px !important; min-height: 28px !important; text-align: ${alignment} !important;`;
-
-					return (s || "") + style_extra;
-				});
-
-			if (is_numeric) {
-				f.$wrapper.find("input").css("padding-right", "10px");
-			}
-			f.$wrapper.find(".control-input, .control-value").css({
-				"min-height": "28px",
-				height: "auto",
-				width: "100%",
-			});
-
-			f.$wrapper.find("input, select, .input-with-feedback").attr("style", function (i, s) {
-				let sel =
-					"width: 100% !important; max-width: 100% !important; height: 28px !important; min-height: 28px !important;";
-				return (s || "") + sel;
-			});
-
-			if (f.$wrapper.find(".control-input:visible").length > 0) {
-				f.$wrapper.find(".control-value").hide();
-			}
-		}
-	});
 }

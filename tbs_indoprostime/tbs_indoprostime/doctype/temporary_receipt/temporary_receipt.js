@@ -15,6 +15,10 @@ frappe.ui.form.on("Temporary Receipt", {
 		}));
 	},
 
+	refresh(frm) {
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
+	},
+
 	onload(frm) {
 		frm.ignore_doctypes_on_cancel_all = ["Sales Order"];
 		if (frm.is_new() && !frm.doc.company) {

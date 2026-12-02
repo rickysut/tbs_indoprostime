@@ -24,6 +24,8 @@ frappe.ui.form.on("Payment Voucher", {
 	},
 
 	refresh(frm) {
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
+
 		if (frm.doc.docstatus !== 0) return;
 
 		frm.add_custom_button(__("Get TR Items"), () => {

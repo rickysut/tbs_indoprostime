@@ -172,7 +172,11 @@ class TemporaryReceipt(AccountsController):
 	def stamp_so_items(self):
 		for row in self.items:
 			if row.so_detail:
-				set_so_item(row.so_detail, row.tr_cost, {"custom_ntr": self.name})
+				set_so_item(
+					row.so_detail,
+					row.tr_cost,
+					{"custom_ntr": self.name, "custom_kurs": flt(self.exchange_rate)},
+				)
 
 	def release_so_items(self, rows):
 		for row in rows:

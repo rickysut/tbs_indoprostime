@@ -27,6 +27,7 @@ frappe.ui.form.on("Cash Entry", {
 
 	refresh(frm) {
 		apply_type(frm);
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 
 	entry_type(frm) {

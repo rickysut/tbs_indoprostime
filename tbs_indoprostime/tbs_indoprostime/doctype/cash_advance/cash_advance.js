@@ -36,6 +36,7 @@ frappe.ui.form.on("Cash Advance", {
 				frappe.new_doc("Cash Advance Settlement", { cash_advance: frm.doc.name });
 			});
 		}
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 });
 

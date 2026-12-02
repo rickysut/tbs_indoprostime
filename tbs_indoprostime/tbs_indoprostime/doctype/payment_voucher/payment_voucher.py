@@ -19,17 +19,34 @@ class PaymentVoucher(AccountsController):
 
 	def validate(self):
 		validate_exchange_rate(self, "exchange_rate")
+		self.validate_supplier()
 		used = set()
 		tr_accounts = set()
+		divisions = set()
 		for row in self.items:
 			if flt(row.cost) <= 0:
 				frappe.throw(_("Row {0}: Cost must be greater than 0").format(row.idx))
 			if row.tr_detail in used:
 				frappe.throw(_("Row {0}: TR item is selected twice").format(row.idx))
 			used.add(row.tr_detail)
-			tr_accounts.add(self.set_tr_values(row))
+			tr = self.set_tr_values(row)
+			tr_accounts.add(tr.gl_tr)
+			if tr.division:
+				divisions.add(tr.division)
 		self.total_amount = sum(flt(row.cost) for row in self.items)
+		self.set_division(divisions)
 		self.set_accounts(tr_accounts)
+
+	def validate_supplier(self):
+		"""Informasi saja, tidak masuk jurnal. Sama seperti vendcode di FoxPro."""
+		if self.supplier and frappe.db.get_value("Supplier", self.supplier, "disabled"):
+			frappe.throw(_("Supplier {0} is disabled").format(self.supplier))
+
+	def set_division(self, divisions):
+		"""Satu PV hanya untuk satu divisi, seperti file PV per divisi di FoxPro."""
+		if len(divisions) > 1:
+			frappe.throw(_("The selected TRs belong to different Divisions"))
+		self.division = divisions.pop() if divisions else None
 
 	def set_accounts(self, tr_accounts):
 		"""The TR account comes from the receipts, the expense account from the item."""
@@ -62,6 +79,7 @@ class PaymentVoucher(AccountsController):
 				"currency",
 				"sales_order",
 				"gl_tr",
+				"division",
 				"paid_date",
 				"cancel_date",
 				"posted_date",
@@ -85,14 +103,21 @@ class PaymentVoucher(AccountsController):
 		tr_item = frappe.db.get_value(
 			"Temporary Receipt Item",
 			{"name": row.tr_detail, "parent": row.temporary_receipt},
-			["so_detail", "item_code", "description", "job_no"],
+			["so_detail", "item_code", "description", "job_no", "pv_no"],
 			as_dict=True,
+			for_update=True,
 		)
 		if not tr_item:
 			frappe.throw(_("Row {0}: Use Get TR Items to select the TR item").format(row.idx))
+		# Satu item TR hanya boleh masuk satu PV, sama seperti FoxPro
+		if tr_item.pv_no and tr_item.pv_no != self.name:
+			frappe.throw(
+				_("Row {0}: TR item is already in PV {1}").format(row.idx, tr_item.pv_no)
+			)
+		tr_item.pop("pv_no")
 		row.update(tr_item)
 		row.sales_order = tr.sales_order
-		return tr.gl_tr
+		return tr
 
 	def on_submit(self):
 		self.update_linked_documents()
@@ -174,18 +199,32 @@ def update_tr_item(tr_detail):
 	)
 	total = sum(flt(d.cost) for d in payments)
 	pv_no = payments[0].parent if payments else None
-	pv_date = frappe.db.get_value("Payment Voucher", pv_no, "transaction_date") if pv_no else None
+	pv = (
+		frappe.db.get_value(
+			"Payment Voucher", pv_no, ["transaction_date", "exchange_rate"], as_dict=True
+		)
+		if pv_no
+		else None
+	)
 
 	frappe.db.set_value(
-		"Temporary Receipt Item", tr_detail, {"pv_cost": total, "pv_no": pv_no, "pv_date": pv_date}
+		"Temporary Receipt Item",
+		tr_detail,
+		{"pv_cost": total, "pv_no": pv_no, "pv_date": pv.transaction_date if pv else None},
 	)
 
 	tr_item = frappe.db.get_value(
-		"Temporary Receipt Item", tr_detail, ["so_detail", "tr_cost"], as_dict=True
+		"Temporary Receipt Item", tr_detail, ["parent", "so_detail", "tr_cost"], as_dict=True
 	)
 	if tr_item.so_detail:
-		cost = total if payments else tr_item.tr_cost
-		set_so_item(tr_item.so_detail, cost, {"custom_pv_no": pv_no})
+		# Tanpa PV, biaya dan kurs kembali ke nilai TR
+		cost = total if pv else tr_item.tr_cost
+		kurs = (
+			pv.exchange_rate
+			if pv
+			else frappe.db.get_value("Temporary Receipt", tr_item.parent, "exchange_rate")
+		)
+		set_so_item(tr_item.so_detail, cost, {"custom_pv_no": pv_no, "custom_kurs": flt(kurs)})
 
 
 def update_tr_totals(name):
@@ -222,11 +261,10 @@ def get_tr_items(staff, currency):
 	sales_orders = {d.name: d.sales_order for d in receipts}
 	rows = frappe.get_all(
 		"Temporary Receipt Item",
-		filters={"parent": ["in", list(sales_orders)]},
-		fields=["name", "parent", "so_detail", "item_code", "description", "job_no", "tr_cost", "pv_cost"],
+		filters={"parent": ["in", list(sales_orders)], "pv_no": ["is", "not set"]},
+		fields=["name", "parent", "so_detail", "item_code", "description", "job_no", "tr_cost"],
 		order_by="parent, idx",
 	)
-	rows = [d for d in rows if flt(d.tr_cost) > flt(d.pv_cost)]
 
 	company = frappe.db.get_value("Temporary Receipt", receipts[0].name, "company")
 	cost_centers = get_sales_order_cost_centers(list(sales_orders.values()))
@@ -241,7 +279,7 @@ def get_tr_items(staff, currency):
 			"item_code": d.item_code,
 			"description": d.description,
 			"job_no": d.job_no,
-			"cost": flt(d.tr_cost) - flt(d.pv_cost),
+			"cost": flt(d.tr_cost),
 			"expense_account": get_item_expense_account(d.item_code, company) if d.item_code else None,
 			"cost_center": cost_centers.get(sales_orders[d.parent]) or default_cost_center,
 		}

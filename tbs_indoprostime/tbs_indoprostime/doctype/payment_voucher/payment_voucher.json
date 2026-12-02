@@ -14,6 +14,7 @@
   "column_break_1",
   "currency",
   "exchange_rate",
+  "division",
   "gl_tr",
   "section_items",
   "items",
@@ -85,8 +86,14 @@
    "fieldname": "exchange_rate",
    "fieldtype": "Float",
    "label": "Exchange Rate",
-   "precision": "9",
    "reqd": 1
+  },
+  {
+   "fieldname": "division",
+   "fieldtype": "Link",
+   "label": "Division",
+   "options": "Division",
+   "read_only": 1
   },
   {
    "fieldname": "gl_tr",

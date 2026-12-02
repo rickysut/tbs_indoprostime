@@ -26,13 +26,14 @@ app_license = "mit"
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/tbs_indoprostime/css/tbs_indoprostime.css"
-app_include_js = "print_tracker.bundle.js"
+app_include_js = ["print_tracker.bundle.js", "horizontal_layout.bundle.js"]
 
 # include js in doctype views
 doctype_js = {
 	"Sales Order": "public/js/sales_order.js",
 	"Purchase Invoice": "public/js/purchase_invoice.js",
 	"Sales Invoice": "public/js/sales_invoice.js",
+	"Payment Entry": "public/js/payment_entry.js",
 }
 
 # include js, css files in header of web template

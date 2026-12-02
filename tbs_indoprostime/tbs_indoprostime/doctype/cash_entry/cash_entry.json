@@ -127,7 +127,6 @@
    "fieldname": "conversion_rate",
    "fieldtype": "Float",
    "label": "Exchange Rate",
-   "precision": "9",
    "reqd": 1
   },
   {

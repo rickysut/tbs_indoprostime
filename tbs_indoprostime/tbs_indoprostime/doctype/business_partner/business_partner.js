@@ -31,6 +31,8 @@ frappe.ui.form.on("Business Partner", {
 				column.append(dashboard);
 			}
 		}, 200);
+
+		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 
 	bp_code(frm) {
