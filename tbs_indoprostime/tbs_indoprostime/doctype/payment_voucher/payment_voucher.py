@@ -2,7 +2,7 @@ import frappe
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, fmt_money, today
 
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import set_so_item
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
@@ -78,6 +78,7 @@ class PaymentVoucher(AccountsController):
 				"staff",
 				"currency",
 				"sales_order",
+				"job_no",
 				"gl_tr",
 				"division",
 				"paid_date",
@@ -103,20 +104,24 @@ class PaymentVoucher(AccountsController):
 		tr_item = frappe.db.get_value(
 			"Temporary Receipt Item",
 			{"name": row.tr_detail, "parent": row.temporary_receipt},
-			["so_detail", "item_code", "description", "job_no", "pv_no"],
+			["so_detail", "item_code", "description", "tr_cost"],
 			as_dict=True,
 			for_update=True,
 		)
 		if not tr_item:
 			frappe.throw(_("Row {0}: Use Get TR Items to select the TR item").format(row.idx))
-		# Satu item TR hanya boleh masuk satu PV, sama seperti FoxPro
-		if tr_item.pv_no and tr_item.pv_no != self.name:
+		# Satu item TR boleh dicicil beberapa PV, asal totalnya tidak melebihi biaya TR
+		precision = row.precision("cost")
+		remaining = flt(tr_item.pop("tr_cost")) - get_paid_cost(row.tr_detail, self.name)
+		if flt(row.cost, precision) > flt(remaining, precision):
 			frappe.throw(
-				_("Row {0}: TR item is already in PV {1}").format(row.idx, tr_item.pv_no)
+				_("Row {0}: Cost exceeds the remaining TR amount {1}").format(
+					row.idx, fmt_money(remaining, currency=self.currency)
+				)
 			)
-		tr_item.pop("pv_no")
 		row.update(tr_item)
 		row.sales_order = tr.sales_order
+		row.job_no = tr.job_no
 		return tr
 
 	def on_submit(self):
@@ -189,6 +194,15 @@ def get_sales_order_cost_centers(names):
 	return {row.name: row.cost_center for row in rows}
 
 
+def get_paid_cost(tr_detail, exclude_pv=None):
+	"""Biaya yang sudah dibebankan ke satu item TR oleh PV lain yang sudah submit."""
+	filters = {"tr_detail": tr_detail, "docstatus": 1}
+	if exclude_pv:
+		filters["parent"] = ["!=", exclude_pv]
+	rows = frappe.get_all("Payment Voucher Item", filters=filters, fields=["cost"])
+	return sum(flt(d.cost) for d in rows)
+
+
 def update_tr_item(tr_detail):
 	"""Recalculate PV values of a TR item and its Sales Order Item from submitted PVs."""
 	payments = frappe.get_all(
@@ -232,11 +246,20 @@ def update_tr_totals(name):
 		"Temporary Receipt Item", filters={"parent": name}, fields=["tr_cost", "pv_cost"]
 	)
 	total_pv = sum(flt(d.pv_cost) for d in rows)
-	frappe.db.set_value(
-		"Temporary Receipt",
-		name,
-		{"total_pv": total_pv, "balance": sum(flt(d.tr_cost) for d in rows) - total_pv},
-	)
+	balance = sum(flt(d.tr_cost) for d in rows) - total_pv
+	frappe.db.set_value("Temporary Receipt", name, {"total_pv": total_pv, "balance": balance})
+
+	if total_pv and not balance:
+		close_tr(name)
+
+
+def close_tr(name):
+	"""TR yang seluruh biayanya sudah dipertanggungjawabkan PV langsung ditutup."""
+	tr = frappe.get_doc("Temporary Receipt", name)
+	if tr.docstatus != 1 or tr.posted_date or tr.cancel_date or not tr.paid_date:
+		return
+	tr.posted_date = today()
+	tr.save()
 
 
 @frappe.whitelist()
@@ -252,19 +275,24 @@ def get_tr_items(staff, currency):
 			"cancel_date": ["is", "not set"],
 			"posted_date": ["is", "not set"],
 		},
-		fields=["name", "sales_order"],
+		fields=["name", "sales_order", "job_no"],
 		limit_page_length=0,
 	)
 	if not receipts:
 		return []
 
 	sales_orders = {d.name: d.sales_order for d in receipts}
+	job_nos = {d.name: d.job_no for d in receipts}
 	rows = frappe.get_all(
 		"Temporary Receipt Item",
-		filters={"parent": ["in", list(sales_orders)], "pv_no": ["is", "not set"]},
-		fields=["name", "parent", "so_detail", "item_code", "description", "job_no", "tr_cost"],
+		filters={"parent": ["in", list(sales_orders)]},
+		fields=["name", "parent", "so_detail", "item_code", "description", "tr_cost", "pv_cost"],
 		order_by="parent, idx",
 	)
+	# Item yang sudah dibayar sebagian masih bisa diambil sebesar sisanya
+	rows = [d for d in rows if flt(d.tr_cost) - flt(d.pv_cost) > 0]
+	if not rows:
+		return []
 
 	company = frappe.db.get_value("Temporary Receipt", receipts[0].name, "company")
 	cost_centers = get_sales_order_cost_centers(list(sales_orders.values()))
@@ -278,8 +306,8 @@ def get_tr_items(staff, currency):
 			"so_detail": d.so_detail,
 			"item_code": d.item_code,
 			"description": d.description,
-			"job_no": d.job_no,
-			"cost": flt(d.tr_cost),
+			"job_no": job_nos[d.parent],
+			"cost": flt(d.tr_cost) - flt(d.pv_cost),
 			"expense_account": get_item_expense_account(d.item_code, company) if d.item_code else None,
 			"cost_center": cost_centers.get(sales_orders[d.parent]) or default_cost_center,
 		}

@@ -1,5 +1,6 @@
 {
  "actions": [],
+ "allow_import": 1,
  "autoname": "naming_series:",
  "creation": "2026-12-01 16:09:40.812715",
  "doctype": "DocType",
@@ -17,15 +18,16 @@
   "account_name",
   "section_order",
   "sales_order",
+  "job_no",
   "consignee",
   "currency",
   "exchange_rate",
-  "cost_center",
   "column_break_2",
   "mawb",
   "hawb",
   "vessel",
   "eta",
+  "cost_center",
   "column_break_aluy",
   "branch",
   "division",
@@ -142,19 +144,22 @@
    "fieldname": "division",
    "fieldtype": "Link",
    "label": "Division",
-   "options": "Division"
+   "options": "Division",
+   "read_only": 1
   },
   {
    "fieldname": "branch",
    "fieldtype": "Link",
    "label": "Branch",
-   "options": "Branch"
+   "options": "Branch",
+   "read_only": 1
   },
   {
    "fieldname": "consignee",
    "fieldtype": "Link",
    "label": "Consignee",
-   "options": "Business Partner"
+   "options": "Business Partner",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_2",
@@ -163,22 +168,26 @@
   {
    "fieldname": "mawb",
    "fieldtype": "Data",
-   "label": "MAWB/MBL"
+   "label": "MAWB/MBL",
+   "read_only": 1
   },
   {
    "fieldname": "hawb",
    "fieldtype": "Data",
-   "label": "HAWB/HBL"
+   "label": "HAWB/HBL",
+   "read_only": 1
   },
   {
    "fieldname": "vessel",
    "fieldtype": "Data",
-   "label": "Flight/Vessel"
+   "label": "Flight/Vessel",
+   "read_only": 1
   },
   {
    "fieldname": "eta",
    "fieldtype": "Date",
-   "label": "ETA"
+   "label": "ETA",
+   "read_only": 1
   },
   {
    "fieldname": "currency",
@@ -214,7 +223,8 @@
    "fieldname": "cost_center",
    "fieldtype": "Link",
    "label": "Cost Center",
-   "options": "Cost Center"
+   "options": "Cost Center",
+   "read_only": 1
   },
   {
    "fieldname": "section_items",
@@ -277,7 +287,8 @@
    "fieldname": "paid_date",
    "fieldtype": "Date",
    "label": "Paid Date",
-   "no_copy": 1
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "column_break_6",
@@ -289,7 +300,8 @@
    "fieldname": "cancel_date",
    "fieldtype": "Date",
    "label": "Cancel Date",
-   "no_copy": 1
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "column_break_7",
@@ -301,7 +313,8 @@
    "fieldname": "posted_date",
    "fieldtype": "Date",
    "label": "Posted Date",
-   "no_copy": 1
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "amended_from",
@@ -333,11 +346,18 @@
    "fieldname": "payment_tab",
    "fieldtype": "Tab Break",
    "label": "Payment"
+  },
+  {
+   "fetch_from": "sales_order.po_no",
+   "fieldname": "job_no",
+   "fieldtype": "Data",
+   "label": "Job No",
+   "read_only": 1
   }
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-02 13:35:03.050608",
+ "modified": "2026-12-02 22:33:03.045133",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Temporary Receipt",

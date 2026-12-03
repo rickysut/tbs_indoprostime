@@ -21,7 +21,7 @@ class CustomSalesOrder(SalesOrder):
 		if not division_code:
 			frappe.throw(_("Division Code is missing in Division master"))
 
-		prefix = f"{division_code}.-.YYYY.MM.###"
+		prefix = f"YYYY.MM.###"
 		self.name = make_autoname(prefix)
 
 
