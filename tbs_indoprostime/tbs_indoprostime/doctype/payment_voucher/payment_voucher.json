@@ -15,6 +15,7 @@
   "currency",
   "exchange_rate",
   "division",
+  "division_name",
   "gl_tr",
   "section_items",
   "items",
@@ -96,6 +97,13 @@
    "read_only": 1
   },
   {
+   "fetch_from": "division.description",
+   "fieldname": "division_name",
+   "fieldtype": "Data",
+   "label": "Division Name",
+   "read_only": 1
+  },
+  {
    "fieldname": "gl_tr",
    "fieldtype": "Link",
    "label": "GL TR",
@@ -112,8 +120,7 @@
    "fieldname": "items",
    "fieldtype": "Table",
    "label": "Items",
-   "options": "Payment Voucher Item",
-   "reqd": 1
+   "options": "Payment Voucher Item"
   },
   {
    "fieldname": "section_total",
@@ -140,7 +147,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 18:00:00.000000",
+ "modified": "2026-12-04 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Payment Voucher",

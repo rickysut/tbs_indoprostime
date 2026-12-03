@@ -18,6 +18,8 @@ class PaymentVoucher(AccountsController):
 	"""Pertanggungjawaban Temporary Receipt. Biaya dibebankan, uang muka berkurang."""
 
 	def validate(self):
+		if not self.items:
+			frappe.throw(_("Use Get TR Items to add at least one TR item"))
 		validate_exchange_rate(self, "exchange_rate")
 		self.validate_supplier()
 		used = set()
@@ -119,6 +121,9 @@ class PaymentVoucher(AccountsController):
 					row.idx, fmt_money(remaining, currency=self.currency)
 				)
 			)
+		# Deskripsi boleh diubah user; nilai TR hanya dipakai kalau masih kosong, seperti FoxPro
+		if row.description:
+			tr_item.pop("description")
 		row.update(tr_item)
 		row.sales_order = tr.sales_order
 		row.job_no = tr.job_no
