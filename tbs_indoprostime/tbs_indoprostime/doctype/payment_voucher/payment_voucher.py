@@ -146,6 +146,7 @@ class PaymentVoucher(AccountsController):
 
 	def build_gl_entries(self):
 		"""Charge each expense account and reduce the advance held by the staff."""
+		validate_exchange_rate(self, "exchange_rate")
 		precision = self.precision("total_amount")
 		remarks = _("PV {0} for {1}").format(self.name, self.staff_name or self.staff)
 		entries = [
@@ -265,6 +266,14 @@ def close_tr(name):
 		return
 	tr.posted_date = today()
 	tr.save()
+
+
+@frappe.whitelist()
+def get_gl_preview(name):
+	"""Jurnal yang akan terbentuk saat PV disubmit, tanpa menulis ke GL."""
+	doc = frappe.get_doc("Payment Voucher", name)
+	doc.check_permission("read")
+	return doc.build_gl_entries()
 
 
 @frappe.whitelist()

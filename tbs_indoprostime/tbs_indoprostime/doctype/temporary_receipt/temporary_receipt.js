@@ -49,13 +49,45 @@ frappe.ui.form.on("Temporary Receipt", {
 			args: { sales_order: frm.doc.sales_order, temporary_receipt: frm.doc.name },
 			callback({ message }) {
 				if (!message) return;
-				frm.set_value(message.header);
+				// Kurs ikut Sales Order, jadi auto-fetch dimatikan selama header di-set
+				frm.__skip_exchange_rate = true;
+				frm.set_value(message.header).finally(() => {
+					frm.__skip_exchange_rate = false;
+				});
 				message.items.forEach((item) => frm.add_child("items", item));
 				frm.refresh_field("items");
 			},
 		});
 	},
+
+	currency: set_exchange_rate,
+	transaction_date: set_exchange_rate,
 });
+
+function set_exchange_rate(frm) {
+	if (frm.__skip_exchange_rate) return;
+	if (!frm.doc.company || !frm.doc.currency) return;
+
+	frappe.db.get_value("Company", frm.doc.company, "default_currency").then(({ message }) => {
+		const company_currency = message && message.default_currency;
+		if (!company_currency) return;
+		if (frm.doc.currency === company_currency) {
+			frm.set_value("exchange_rate", 1);
+			return;
+		}
+		frappe.call({
+			method: "erpnext.setup.utils.get_exchange_rate",
+			args: {
+				from_currency: frm.doc.currency,
+				to_currency: company_currency,
+				transaction_date: frm.doc.transaction_date,
+			},
+			callback({ message: rate }) {
+				if (rate && !frm.__skip_exchange_rate) frm.set_value("exchange_rate", rate);
+			},
+		});
+	});
+}
 
 frappe.ui.form.on("Temporary Receipt Item", {
 	item_code(frm, cdt, cdn) {
