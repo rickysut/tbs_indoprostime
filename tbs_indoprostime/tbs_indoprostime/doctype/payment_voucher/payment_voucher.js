@@ -29,8 +29,10 @@ frappe.ui.form.on("Payment Voucher", {
 		// Baris hanya boleh datang dari Get TR Items, karena butuh tr_detail
 		frm.set_df_property("items", "cannot_add_rows", 1);
 		lock_derived_item_fields(frm);
-		show_gl_preview(frm);
-		show_accounting_ledger(frm);
+		window.tbs_indoprostime?.gl_buttons?.apply(frm, {
+			method: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.get_gl_preview",
+			date_field: "transaction_date",
+		});
 
 		if (frm.doc.docstatus !== 0) return;
 
@@ -63,100 +65,6 @@ function set_exchange_rate(frm) {
 			},
 		});
 	});
-}
-
-// Draft: jurnal yang akan terbentuk saat PV disubmit
-function show_gl_preview(frm) {
-	if (frm.is_new() || frm.doc.docstatus !== 0) return;
-
-	frm.add_custom_button(
-		__("GL Preview"),
-		() => {
-			frappe.call({
-				method: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.get_gl_preview",
-				args: { name: frm.doc.name },
-				freeze: true,
-				callback({ message }) {
-					if (!message?.length) {
-						frappe.msgprint(__("No journal entry for this PV yet"));
-						return;
-					}
-					render_gl_preview(frm, message);
-				},
-			});
-		},
-		__("View")
-	);
-}
-
-function render_gl_preview(frm, entries) {
-	const currency = erpnext.get_currency(frm.doc.company);
-	const money = (value) => format_currency(value, currency);
-	const columns = [
-		{ name: __("Posting Date"), editable: false, width: 110 },
-		{ name: __("Account"), editable: false, width: 260 },
-		{ name: __("Against"), editable: false, width: 260 },
-		{ name: __("Debit"), editable: false, width: 130, align: "right", format: money },
-		{ name: __("Credit"), editable: false, width: 130, align: "right", format: money },
-	];
-	const data = entries.map((row) => [
-		frappe.datetime.str_to_user(row.posting_date) || "",
-		row.account || "",
-		row.against || "",
-		flt(row.debit),
-		flt(row.credit),
-	]);
-
-	const dialog = new frappe.ui.Dialog({
-		title: __("GL Preview"),
-		size: "extra-large",
-		fields: [
-			{ fieldtype: "HTML", fieldname: "preview" },
-			{
-				fieldtype: "HTML",
-				fieldname: "note",
-				options: `<p class="text-muted small">${__(
-					"Preview only, nothing is posted until the PV is submitted."
-				)}</p>`,
-			},
-		],
-	});
-
-	dialog.show();
-	// Lebar kolom baru bisa dihitung setelah dialog tampil
-	setTimeout(() => {
-		new frappe.DataTable(dialog.get_field("preview").wrapper, {
-			columns,
-			data,
-			layout: "fluid",
-			serialNoColumn: false,
-			checkboxColumn: false,
-			dynamicRowHeight: true,
-			showTotalRow: true,
-			disableReorderColumn: true,
-			noDataMessage: __("No Data"),
-		});
-	}, 200);
-}
-
-// Submitted: jurnal yang benar-benar tercatat
-function show_accounting_ledger(frm) {
-	if (frm.doc.docstatus === 0) return;
-
-	frm.add_custom_button(
-		__("Accounting Ledger"),
-		() => {
-			frappe.route_options = {
-				company: frm.doc.company,
-				voucher_no: frm.doc.name,
-				from_date: frm.doc.transaction_date,
-				to_date: frappe.datetime.now_date(),
-				show_cancelled_entries: frm.doc.docstatus === 2,
-			};
-			frappe.set_route("query-report", "General Ledger");
-		},
-		__("View")
-	);
 }
 
 function lock_derived_item_fields(frm) {

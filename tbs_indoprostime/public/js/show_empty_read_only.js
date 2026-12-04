@@ -24,6 +24,7 @@
 	proto.get_status = function (explain) {
 		const status = original_get_status.call(this, explain);
 
+
 		if (status !== "None") return status;
 		if (!this.doctype || this.only_input) return status;
 		if (this.df && this.df.get_status) return status;
@@ -40,7 +41,6 @@
 
 		if (perm_status === "None") return "None";
 
-		if (explain) console.log("By TBS Show Empty Read-only: Read");
 		return "Read";
 	};
 

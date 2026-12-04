@@ -4,10 +4,14 @@ from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.utils import flt
 
-from tbs_indoprostime.tbs_indoprostime.doctype.cash_advance.cash_advance import update_cash_advance
+from tbs_indoprostime.tbs_indoprostime.doctype.cash_advance.cash_advance import (
+	get_settled_per_item,
+	update_cash_advance,
+)
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
+	get_default_expense_account,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -25,15 +29,21 @@ class CashAdvanceSettlement(AccountsController):
 		validate_exchange_rate(self)
 		self.cost_center = self.cost_center or advance.cost_center or get_default_cost_center(self.company)
 
+		default_expense_account = get_default_expense_account(self.company)
 		for row in self.items:
 			if flt(row.amount) <= 0:
 				frappe.throw(_("Row {0}: Amount must be greater than 0").format(row.idx))
+			# Akun kosong jatuh ke akun biaya default, seperti _glcogs di FoxPro
+			row.expense_account = row.expense_account or default_expense_account
 			validate_account(self, row.expense_account, _("Row {0}: Expense Account").format(row.idx))
-			row.cost_center = row.cost_center or self.cost_center
+			# Satu settlement satu cost center, ikut header
+			row.cost_center = self.cost_center
+
+		self.validate_advance_items()
 
 		self.total_settled = sum(flt(row.amount) for row in self.items)
 		self.advance_amount = advance.total_amount
-		self.settled_before = self.get_settled_before()
+		self.settled_before = get_settled_before(self.cash_advance, exclude=self.name)
 		self.remaining_amount = (
 			flt(self.advance_amount) - flt(self.settled_before) - flt(self.total_settled)
 		)
@@ -52,13 +62,38 @@ class CashAdvanceSettlement(AccountsController):
 		else:
 			self.cash_account = None
 
+	def validate_advance_items(self):
+		"""Baris yang berasal dari rencana harus benar milik advance ini.
+
+		Nilainya tidak dibatasi sisa rencana: biaya nyata boleh lebih besar, selisihnya
+		ditutup lewat Close Advance seperti di total.
+		"""
+		details = [row.ca_detail for row in self.items if row.ca_detail]
+		if not details:
+			return
+
+		known = set(
+			frappe.get_all(
+				"Cash Advance Item",
+				filters={"parent": self.cash_advance, "name": ("in", details)},
+				pluck="name",
+			)
+		)
+		for row in self.items:
+			if row.ca_detail and row.ca_detail not in known:
+				frappe.throw(
+					_("Row {0}: the expense line does not belong to {1}").format(
+						row.idx, self.cash_advance
+					)
+				)
+
 	def on_submit(self):
 		make_gl_entries(self.build_gl_entries())
 		update_cash_advance(self.cash_advance)
 
 	def before_cancel(self):
 		status = frappe.db.get_value("Cash Advance", self.cash_advance, "status")
-		if status == "Closed" and not self.close_advance:
+		if status == "Completed" and not self.close_advance:
 			frappe.throw(
 				_("Cancel the settlement that closed {0} first").format(self.cash_advance)
 			)
@@ -82,21 +117,9 @@ class CashAdvanceSettlement(AccountsController):
 			frappe.throw(_("Cash Advance {0} not found").format(self.cash_advance))
 		if advance.docstatus != 1:
 			frappe.throw(_("Cash Advance {0} is not submitted").format(self.cash_advance))
-		if advance.status == "Closed" and not self.get_doc_before_save():
+		if advance.status == "Completed" and not self.get_doc_before_save():
 			frappe.throw(_("Cash Advance {0} is already closed").format(self.cash_advance))
 		return advance
-
-	def get_settled_before(self):
-		rows = frappe.get_all(
-			"Cash Advance Settlement",
-			filters={
-				"cash_advance": self.cash_advance,
-				"docstatus": 1,
-				"name": ("!=", self.name or ""),
-			},
-			pluck="total_settled",
-		)
-		return sum(flt(row) for row in rows)
 
 	def build_gl_entries(self):
 		entries = []
@@ -154,15 +177,63 @@ class CashAdvanceSettlement(AccountsController):
 
 
 @frappe.whitelist()
-def get_expected_expenses(cash_advance):
-	"""Prefill the expenses with the plan written on the advance."""
+def get_gl_preview(name):
+	"""Jurnal yang akan terbentuk saat Settlement disubmit, tanpa menulis ke GL."""
+	doc = frappe.get_doc("Cash Advance Settlement", name)
+	doc.check_permission("read")
+	return doc.build_gl_entries()
+
+
+def get_settled_before(cash_advance, exclude=None):
+	"""Jumlah yang sudah dipertanggungjawabkan settlement lain yang sudah submit."""
+	rows = frappe.get_all(
+		"Cash Advance Settlement",
+		filters={
+			"cash_advance": cash_advance,
+			"docstatus": 1,
+			"name": ("!=", exclude or ""),
+		},
+		pluck="total_settled",
+	)
+	return sum(flt(row) for row in rows)
+
+
+@frappe.whitelist()
+def get_advance_details(cash_advance, settlement=None):
+	"""Isi awal form: rencana biaya dari advance plus angka untuk grid total."""
 	frappe.has_permission("Cash Advance Settlement", "write", throw=True)
 	frappe.has_permission("Cash Advance", "read", doc=cash_advance, throw=True)
 
 	rows = frappe.get_all(
 		"Cash Advance Item",
 		filters={"parent": cash_advance},
-		fields=["description", "expense_account", "amount"],
+		fields=["name", "description", "amount"],
 		order_by="idx",
 	)
-	return [row for row in rows if row.expense_account]
+	# Yang ditawarkan sisanya, bukan rencana penuh: sebagian mungkin sudah
+	# dipertanggungjawabkan settlement sebelumnya
+	settled = get_settled_per_item([row.name for row in rows], exclude=settlement)
+	advance = frappe.db.get_value(
+		"Cash Advance", cash_advance, ["company", "cost_center", "total_amount"], as_dict=True
+	)
+	expense_account = get_default_expense_account(advance.company)
+	cost_center = advance.cost_center or get_default_cost_center(advance.company)
+	items = []
+	for row in rows:
+		balance = flt(row.amount) - flt(settled.get(row.name))
+		if balance > 0:
+			items.append(
+				{
+					"ca_detail": row.name,
+					"description": row.description,
+					"amount": balance,
+					"expense_account": expense_account,
+					"cost_center": cost_center,
+				}
+			)
+
+	return {
+		"advance_amount": advance.total_amount,
+		"settled_before": get_settled_before(cash_advance, exclude=settlement),
+		"items": items,
+	}

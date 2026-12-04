@@ -14,6 +14,11 @@ def get_default_cost_center(company):
 	return frappe.get_cached_value("Company", company, "cost_center")
 
 
+def get_default_expense_account(company):
+	"""Akun biaya default perusahaan, padanan _glcogs di FoxPro."""
+	return frappe.get_cached_value("Company", company, "default_expense_account")
+
+
 def validate_exchange_rate(doc, rate_field="conversion_rate"):
 	"""Force rate 1 in company currency and require one otherwise."""
 	if doc.currency == get_company_currency(doc.company):

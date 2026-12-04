@@ -91,7 +91,7 @@
    "in_standard_filter": 1,
    "label": "Status",
    "no_copy": 1,
-   "options": "Draft\nUnsettled\nPartly Settled\nClosed\nCancelled",
+   "options": "Draft\nUnsettled\nPartly Settled\nCompleted\nCancelled",
    "read_only": 1
   },
   {
@@ -215,7 +215,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 21:00:00.000000",
+ "modified": "2026-12-04 13:43:10.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Cash Advance",
@@ -271,7 +271,20 @@
  "search_fields": "employee,employee_name",
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": [],
+ "states": [
+  {
+   "color": "Orange",
+   "title": "Unsettled"
+  },
+  {
+   "color": "Yellow",
+   "title": "Partly Settled"
+  },
+  {
+   "color": "Green",
+   "title": "Completed"
+  }
+ ],
  "title_field": "employee_name",
  "track_changes": 1
 }

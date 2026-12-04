@@ -126,6 +126,7 @@
    "read_only": 1
   },
   {
+   "fetch_from": "cash_advance.cost_center",
    "fieldname": "cost_center",
    "fieldtype": "Link",
    "label": "Cost Center",
@@ -142,11 +143,11 @@
    "label": "Close Advance"
   },
   {
-   "depends_on": "close_advance",
+   "depends_on": "eval:doc.close_advance && doc.remaining_amount",
    "fieldname": "cash_account",
    "fieldtype": "Link",
    "label": "Cash / Bank Account",
-   "mandatory_depends_on": "close_advance",
+   "mandatory_depends_on": "eval:doc.close_advance && doc.remaining_amount",
    "options": "Account"
   },
   {
@@ -228,7 +229,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 21:00:00.000000",
+ "modified": "2026-12-04 13:10:06.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Cash Advance Settlement",

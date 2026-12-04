@@ -7,32 +7,33 @@
   "expense_account",
   "description",
   "cost_center",
-  "amount"
+  "amount",
+  "ca_detail"
  ],
  "fields": [
   {
    "columns": 3,
+   "description": "Kosongkan untuk memakai akun biaya default perusahaan",
    "fieldname": "expense_account",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Expense Account",
-   "options": "Account",
-   "reqd": 1
+   "options": "Account"
   },
   {
-   "columns": 4,
+   "columns": 5,
    "fieldname": "description",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Description"
   },
   {
-   "columns": 2,
+   "description": "Mengikuti Cost Center di header",
    "fieldname": "cost_center",
    "fieldtype": "Link",
-   "in_list_view": 1,
    "label": "Cost Center",
-   "options": "Cost Center"
+   "options": "Cost Center",
+   "read_only": 1
   },
   {
    "columns": 2,
@@ -42,11 +43,20 @@
    "label": "Amount",
    "options": "currency",
    "reqd": 1
+  },
+  {
+   "fieldname": "ca_detail",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Cash Advance Item",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-01 17:00:00.000000",
+ "modified": "2026-12-04 13:02:11.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Cash Advance Settlement Item",

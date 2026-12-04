@@ -30,6 +30,7 @@ app_include_js = [
 	"print_tracker.bundle.js",
 	"horizontal_layout.bundle.js",
 	"show_empty_read_only.bundle.js",
+	"gl_buttons.bundle.js",
 ]
 
 # include js in doctype views
