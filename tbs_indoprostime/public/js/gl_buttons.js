@@ -9,7 +9,13 @@
 //   tbs_indoprostime.gl_buttons.apply(frm, {
 //       method: "<dotted path>.get_gl_preview",   // @frappe.whitelist(), terima {name}
 //       date_field: "posting_date",               // tanggal dokumen, default posting_date
+//       preview_docstatus: [0],                   // docstatus mana yang dapat tombol GL Preview
+//       note: __("..."),                          // catatan di bawah tabel preview
 //   });
+//
+// preview_docstatus dipakai dokumen yang jurnalnya baru terbentuk setelah submit
+// (Giro, Deposit Entry: jurnal muncul saat Clear), jadi previewnya perlu tetap ada
+// di docstatus 1. Default [0] supaya form lain tidak berubah.
 
 frappe.provide("tbs_indoprostime.gl_buttons");
 
@@ -18,13 +24,15 @@ frappe.provide("tbs_indoprostime.gl_buttons");
 
 	function apply(frm, opts) {
 		const date_field = (opts && opts.date_field) || "posting_date";
-		add_gl_preview(frm, opts && opts.method);
+		add_gl_preview(frm, opts || {});
 		add_accounting_ledger(frm, date_field);
 	}
 
-	// Draft: jurnal yang akan terbentuk saat dokumen disubmit
-	function add_gl_preview(frm, method) {
-		if (!method || frm.is_new() || frm.doc.docstatus !== 0) return;
+	// Jurnal yang akan terbentuk, belum ditulis ke GL
+	function add_gl_preview(frm, opts) {
+		const method = opts.method;
+		const allowed = opts.preview_docstatus || [0];
+		if (!method || frm.is_new() || !allowed.includes(frm.doc.docstatus)) return;
 
 		frm.add_custom_button(
 			__("GL Preview"),
@@ -38,7 +46,7 @@ frappe.provide("tbs_indoprostime.gl_buttons");
 							frappe.msgprint(__("No journal entry for this document yet"));
 							return;
 						}
-						render_gl_preview(frm, message);
+						render_gl_preview(frm, message, opts.note);
 					},
 				});
 			},
@@ -46,7 +54,7 @@ frappe.provide("tbs_indoprostime.gl_buttons");
 		);
 	}
 
-	function render_gl_preview(frm, entries) {
+	function render_gl_preview(frm, entries, note) {
 		const currency = erpnext.get_currency(frm.doc.company);
 		const money = (value) => format_currency(value, currency);
 		const columns = [
@@ -72,9 +80,9 @@ frappe.provide("tbs_indoprostime.gl_buttons");
 				{
 					fieldtype: "HTML",
 					fieldname: "note",
-					options: `<p class="text-muted small">${__(
-						"Preview only, nothing is posted until the document is submitted."
-					)}</p>`,
+					options: `<p class="text-muted small">${
+						note || __("Preview only, nothing is posted until the document is submitted.")
+					}</p>`,
 				},
 			],
 		});

@@ -45,6 +45,10 @@ frappe.provide("tbs_indoprostime.horizontal_layout");
 			.filter((df) => !SKIP_FIELDTYPES.includes(df.fieldtype))
 			.map((df) => df.fieldname);
 
+		// Field "Name" untuk DocType ber-autoname Prompt dibuat Frappe di layout
+		// (frappe/form/layout.js -> get_new_name_field), jadi tidak ada di meta.fields.
+		fields_to_align.push("__newname");
+
 		if (!fields_to_align.length) return;
 
 		setTimeout(() => {

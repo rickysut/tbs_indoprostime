@@ -13,3 +13,4 @@ tbs_indoprostime.patches.add_so_item_kurs
 tbs_indoprostime.patches.backfill_so_item_kurs
 tbs_indoprostime.patches.link_cash_advance_settlement_items
 tbs_indoprostime.patches.rename_cash_advance_closed_status
+tbs_indoprostime.patches.add_payment_entry_fields
