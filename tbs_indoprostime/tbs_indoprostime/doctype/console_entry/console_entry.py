@@ -37,7 +37,7 @@ class ConsoleEntry(Document):
 		if self.name and not self.is_new() and self.docstatus == 1:
 			old_total = cint(frappe.db.get_value("Console Entry", self.name, "total_h_bl"))
 			if cint(self.total_h_bl) != old_total:
-				frappe.throw(_("Total H B/L hanya dapat diubah melalui tombol Add Child."))
+				frappe.throw(_("Total H B/L can only be changed through the Add Child button."))
 
 	def on_submit(self):
 		self.create_sales_orders()
@@ -57,11 +57,11 @@ class ConsoleEntry(Document):
 
 		child_customer = get_console_customer("CC")
 		if not child_customer:
-			frappe.throw(_("Customer Child Console (CC) tidak ditemukan"))
+			frappe.throw(_("Customer Child Console (CC) not found"))
 
 		company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
 		if not company:
-			frappe.throw(_("Company default belum diatur"))
+			frappe.throw(_("Default Company is not set"))
 
 		master_id = self.job_id
 
@@ -78,17 +78,17 @@ class ConsoleEntry(Document):
 		child_customer = get_console_customer("CC")
 
 		if not master_customer or not child_customer:
-			frappe.throw(_("Customer Master Console (MC) atau Child Console (CC) tidak ditemukan"))
+			frappe.throw(_("Customer Master Console (MC) or Child Console (CC) not found"))
 
 		if frappe.db.exists("Sales Order", {"custom_master_console": self.name}):
-			frappe.throw(_("Sales Order child sudah dibuat untuk Console Entry ini"))
+			frappe.throw(_("A child Sales Order has already been created for this Console Entry"))
 
 		if frappe.db.exists("Sales Order", {"po_no": self.job_id, "customer": master_customer}):
-			frappe.throw(_("Master Sales Order sudah dibuat untuk Console Entry ini"))
+			frappe.throw(_("A master Sales Order has already been created for this Console Entry"))
 
 		company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
 		if not company:
-			frappe.throw(_("Company default belum diatur"))
+			frappe.throw(_("Default Company is not set"))
 
 		# Master Sales Order
 		master_so = self.make_sales_order(customer=master_customer, company=company, master_id=None)

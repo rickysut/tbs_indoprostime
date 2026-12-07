@@ -33,7 +33,6 @@ class CustomSalesInvoice(SalesInvoice):
 
 	def on_submit(self):
 		super().on_submit()
-		self.update_sales_order_posted()
 		self._update_so_item_links()
 
 	def on_cancel(self):
@@ -65,21 +64,5 @@ class CustomSalesInvoice(SalesInvoice):
 					"custom_customer_invoice": "",
 					"custom_customer_invoice_item": "",
 				},
-				update_modified=False,
-			)
-
-	def update_sales_order_posted(self):
-		"""Update custom_posted on linked Sales Orders."""
-		sales_orders = set()
-		for item in self.items:
-			if item.sales_order:
-				sales_orders.add(item.sales_order)
-
-		for so_name in sales_orders:
-			frappe.db.set_value(
-				"Sales Order",
-				so_name,
-				"custom_posted",
-				frappe.utils.now(),
 				update_modified=False,
 			)

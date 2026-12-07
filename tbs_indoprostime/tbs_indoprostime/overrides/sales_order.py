@@ -8,6 +8,15 @@ from frappe.utils import flt, cint
 from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
 
 
+# An SO row is locked once it is referenced by any of these downstream documents
+LOCKED_BY_FIELDS = (
+	"custom_customer_invoice",
+	"custom_purchase_invoice",
+	"custom_ntr",
+	"custom_pv_no",
+)
+
+
 class CustomSalesOrder(SalesOrder):
 	"""Custom Sales Order controller for TBS Indoprostime app."""
 
@@ -21,8 +30,10 @@ class CustomSalesOrder(SalesOrder):
 		if not division_code:
 			frappe.throw(_("Division Code is missing in Division master"))
 
-		prefix = f"YYYY.MM.###"
-		self.name = make_autoname(prefix)
+		# One counter per division per month, mirroring FoxPro NUMBERS.DBF
+		# ("AI NUMBER" etc.) which holds YYYYMM###. The name doubles as the
+		# Job No: division + number.
+		self.name = make_autoname(f"{division_code}-.YYYY.MM.###")
 
 
 	def set_title(self):
@@ -305,18 +316,26 @@ class CustomSalesOrder(SalesOrder):
 			return
 
 		for row in self.items:
-			if row.item_code == item_code:
-				row.qty = qty
-				row.rate = amount
-				row.amount = qty * amount
-				row.custom_cost = amount
-				row.custom_total_cost = qty * amount
-				row.description = description
-				if not row.conversion_factor:
-					row.conversion_factor = 1
-				if not row.price_list_rate:
-					row.price_list_rate = amount
+			if row.item_code != item_code:
+				continue
+
+			# Rows already used by SI/PI/TR/PV must not be overwritten.
+			# _check_locked_items() runs before update_rate(), so mutations made
+			# here would never be caught by it.
+			if any(row.get(f) for f in LOCKED_BY_FIELDS):
 				return
+
+			row.qty = qty
+			row.rate = amount
+			row.amount = qty * amount
+			row.description = description
+			if not row.conversion_factor:
+				row.conversion_factor = 1
+			if not row.price_list_rate:
+				row.price_list_rate = amount
+			# custom_cost is deliberately left alone: cost comes from TR/PV/Vendor
+			# Invoice, not from the selling tariff (FoxPro append_item: cost = 0).
+			return
 
 		item = frappe.db.get_value("Item", item_code, ["item_name", "stock_uom"], as_dict=True)
 		if not item:
@@ -330,8 +349,12 @@ class CustomSalesOrder(SalesOrder):
 			"rate": amount,
 			"amount": qty * amount,
 			"price_list_rate": amount,
-			"custom_cost": amount,
-			"custom_total_cost": qty * amount,
+			"custom_cost": 0,
+			"custom_total_cost": 0,
+			# _update_rate_* already multiplies the tariff by the rate, so this is IDR
+			"custom_valas": "IDR",
+			"custom_kurs": 1,
+			"custom_kurs_jual": 1,
 			"uom": item.stock_uom,
 			"stock_uom": item.stock_uom,
 			"conversion_factor": 1,
@@ -401,6 +424,8 @@ class CustomSalesOrder(SalesOrder):
 	def validate(self):
 		self._check_locked_items()
 		self.update_rate()
+		self.validate_duplicate_item_code()
+		self.warn_duplicate_house_bill()
 		if not self.get("items"):
 			self.grand_total = self.grand_total or 0
 			self.rounded_total = self.rounded_total or 0
@@ -423,13 +448,139 @@ class CustomSalesOrder(SalesOrder):
 		super().set_total_in_words()
 
 
+	def validate_duplicate_item_code(self):
+		"""An item may appear only once per SO, mirroring FoxPro getsoitem.prg.
+
+		The built-in ERPNext check (validate_for_duplicate_items) keys on
+		[item_code, description] for non-stock items. Every Item here is
+		non-stock and descriptions are often generated differently per row, so
+		duplicates slip through.
+		"""
+		seen = {}
+		for row in self.items:
+			if not row.item_code:
+				continue
+			first = seen.get(row.item_code)
+			if first:
+				frappe.throw(
+					_("Item {0} is already on row {1}; it cannot appear twice in one SO.").format(
+						frappe.bold(row.item_code), first
+					),
+					title=_("Duplicate Item"),
+				)
+			seen[row.item_code] = row.idx
+
+	def warn_duplicate_house_bill(self):
+		"""Warn when the HAWB/HBL is already used by another SO in the same division.
+
+		A warning only, never a block, same as FoxPro m_hawb.Valid.
+		MAWB/MBL is deliberately not checked: one master legitimately covers
+		many house bills.
+		"""
+		for fieldname, label in (("custom_hawb", "HAWB"), ("custom_hbl", "HBL")):
+			value = (self.get(fieldname) or "").strip()
+			if not value:
+				continue
+
+			other = frappe.db.get_value(
+				"Sales Order",
+				{
+					"name": ["!=", self.name or ""],
+					fieldname: value,
+					"custom_division": self.custom_division,
+					"docstatus": ["<", 2],
+				},
+				"name",
+			)
+			if other:
+				frappe.msgprint(
+					_("{0} {1} is already used on SO {2}.").format(label, frappe.bold(value), other),
+					title=_("Duplicate Number"),
+					indicator="orange",
+				)
+
 	def before_submit(self):
 		if not self.get("items"):
 			frappe.throw(_("Cost required before submit!"))
+		self.validate_post_conditions()
+
+	def validate_post_conditions(self):
+		"""POST conditions as in FoxPro faiordentry.scx -> TmbPost.Click.
+
+		Conditions 1 (not voided) and 2 (not yet posted) are already covered by
+		custom_voided and docstatus; the rest are checked here.
+		"""
+		if self.custom_voided:
+			frappe.throw(_("Cannot POST: this SO has been voided."), title=_("POST Rejected"))
+
+		def rows_label(rows):
+			return ", ".join(str(r.idx) for r in rows)
+
+		# 3. every row carrying a selling amount must already be on a Customer Invoice
+		rows = [d for d in self.items if flt(d.amount) and not d.custom_customer_invoice]
+		if rows:
+			frappe.throw(
+				_("Cannot POST: selling amount not yet invoiced to the customer (row {0}).").format(
+					rows_label(rows)
+				),
+				title=_("POST Rejected"),
+			)
+
+		# 4. every row carrying a cost must be on a Vendor Invoice, TR or PV
+		rows = [
+			d
+			for d in self.items
+			if flt(d.custom_cost)
+			and not (d.custom_purchase_invoice or d.custom_ntr or d.custom_pv_no)
+		]
+		if rows:
+			frappe.throw(
+				_(
+					"Cannot POST: cost not yet on a Vendor Invoice, TR or PV (row {0})."
+				).format(rows_label(rows)),
+				title=_("POST Rejected"),
+			)
+
+		# 5. rows that already have a TR but no PV yet
+		rows = [d for d in self.items if flt(d.custom_cost) and d.custom_ntr and not d.custom_pv_no]
+		if rows:
+			frappe.throw(
+				_("Cannot POST: cost has a TR but no PV yet (row {0}).").format(
+					rows_label(rows)
+				),
+				title=_("POST Rejected"),
+			)
+
+		# 6. the order must not run at a loss
+		revenue, cogs = self.get_order_profit()
+		if revenue - cogs < 0:
+			frappe.throw(
+				_("Cannot POST: this order is at a loss. Revenue {0} vs cost {1}. Check the Job Sheet first.").format(
+					frappe.format_value(revenue, {"fieldtype": "Currency"}),
+					frappe.format_value(cogs, {"fieldtype": "Currency"}),
+				),
+				title=_("POST Rejected"),
+			)
+
+	def get_order_profit(self):
+		"""Order revenue and cost in company currency (IDR).
+
+		FoxPro equivalent: amount * arate and cost * rate per line.
+		"""
+		revenue = sum(flt(d.amount) * (flt(d.custom_kurs_jual) or 1) for d in self.items)
+		cogs = sum(flt(d.custom_total_cost) * (flt(d.custom_kurs) or 1) for d in self.items)
+		return revenue, cogs
+
+	def on_submit(self):
+		super().on_submit()
+		# POST means submitting the SO, not submitting a Sales Invoice (AIHDR.POSTED)
+		self.db_set("custom_posted", frappe.utils.now(), update_modified=False)
 
 	def on_cancel(self):
-		self.custom_voided = frappe.utils.now()
 		super().on_cancel()
+		# on_cancel runs after the document is written to the DB, so db_set is required
+		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
+		self.db_set("custom_posted", None, update_modified=False)
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs

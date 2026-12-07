@@ -63,7 +63,7 @@ function set_link_filters(frm) {
 
 function open_address_dialog(frm) {
 	if (!frm.doc.bp_code) {
-		frappe.throw(__("BP Code harus diisi terlebih dahulu."));
+		frappe.throw(__("Please fill in the BP Code first."));
 	}
 
 	const d = new frappe.ui.Dialog({
@@ -100,11 +100,11 @@ function open_address_dialog(frm) {
 				frm.refresh_field("primary_address");
 				d.hide();
 				frappe.show_alert({
-					message: __("Address {0} berhasil dibuat.", [doc.name]),
+					message: __("Address {0} created.", [doc.name]),
 					indicator: "green",
 				});
 			}).catch(err => {
-				frappe.msgprint(err.message || __("Gagal membuat Address."));
+				frappe.msgprint(err.message || __("Failed to create Address."));
 			});
 		},
 	});
@@ -114,7 +114,7 @@ function open_address_dialog(frm) {
 
 function open_contact_dialog(frm) {
 	if (!frm.doc.bp_code) {
-		frappe.throw(__("BP Code harus diisi terlebih dahulu."));
+		frappe.throw(__("Please fill in the BP Code first."));
 	}
 
 	const d = new frappe.ui.Dialog({
@@ -163,11 +163,11 @@ function open_contact_dialog(frm) {
 				frm.refresh_field("primary_contact");
 				d.hide();
 				frappe.show_alert({
-					message: __("Contact {0} berhasil dibuat.", [doc.name]),
+					message: __("Contact {0} created.", [doc.name]),
 					indicator: "green",
 				});
 			}).catch(err => {
-				frappe.msgprint(err.message || __("Gagal membuat Contact."));
+				frappe.msgprint(err.message || __("Failed to create Contact."));
 			});
 		},
 	});

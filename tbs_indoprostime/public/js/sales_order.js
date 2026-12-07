@@ -55,29 +55,14 @@ frappe.ui.form.on("Sales Order", {
 	},
 	refresh(frm) {
 		hide_add_multiple_button(frm);
+		strip_item_currency_labels(frm);
 
 		if (!frm.is_new()) {
 			apply_item_row_locks(frm);
 		}
 
 		setTimeout(() => {
-			frm.set_query("item_code", "items", function (doc, cdt, cdn) {
-				let filters = {};
-
-				if (frm.doc.custom_valas) {
-					filters["custom_valas"] = frm.doc.custom_valas;
-					filters["disabled"] = 0;
-					filters["is_sales_item"] = 1;
-				}
-
-				if (frm.doc.custom_division) {
-					filters["custom_division"] = frm.doc.custom_division;
-				}
-
-				return {
-					filters: filters,
-				};
-			});
+			set_item_query(frm);
 
 			const tabLink = $('.form-tabs .nav-link').filter(function () {
 				return $(this).text().trim() === 'Connections';
@@ -577,7 +562,7 @@ frappe.ui.form.on("Sales Order", {
 						frm.set_value("custom_kurs", flt(r.message));
 					} else {
 						frappe.show_alert({
-							message: __("Kurs {0} ke IDR tidak ditemukan", [frm.doc.custom_valas]),
+							message: __("Exchange rate {0} to IDR not found", [frm.doc.custom_valas]),
 							indicator: "orange",
 						});
 					}
@@ -586,23 +571,7 @@ frappe.ui.form.on("Sales Order", {
 		}
 
 		setTimeout(() => {
-			frm.set_query("item_code", "items", function (doc, cdt, cdn) {
-				let filters = {};
-
-				if (frm.doc.custom_valas) {
-					filters["custom_valas"] = frm.doc.custom_valas;
-					filters["disabled"] = 0;
-					filters["is_sales_item"] = 1;
-				}
-
-				if (frm.doc.custom_division) {
-					filters["custom_division"] = frm.doc.custom_division;
-				}
-
-				return {
-					filters: filters,
-				};
-			});
+			set_item_query(frm);
 		}, 200);
 	},
 });
@@ -610,6 +579,7 @@ frappe.ui.form.on("Sales Order", {
 frappe.ui.form.on("Sales Order Item", {
 	items_add(frm, cdt, cdn) {
         frappe.model.set_value(cdt, cdn, 'qty', 1);
+        set_row_valas_defaults(frm, cdt, cdn);
     },
     item_code(frm, cdt, cdn) {
         setTimeout(() => frappe.model.set_value(cdt, cdn, 'qty', 1), 300);
@@ -619,8 +589,113 @@ frappe.ui.form.on("Sales Order Item", {
 	},
 	qty(frm, cdt, cdn) {
 		calculate_total_cost(frm, cdt, cdn);
+	},
+	custom_valas(frm, cdt, cdn) {
+		fetch_row_kurs(frm, cdt, cdn);
 	}
 });
+
+// ERPNext appends "(<document currency>)" to the rate & amount labels in the items grid.
+// Here the currency follows custom_valas per row, so that suffix is misleading.
+function strip_item_currency_labels(frm) {
+	if (frm._item_label_patched) return;
+	if (!frm.fields_dict.items || !frm.fields_dict.items.grid) return;
+
+	frm._item_label_patched = true;
+
+	const skip = ["rate", "amount"];
+	const orig = frm.set_currency_labels.bind(frm);
+	frm.set_currency_labels = function (fields, currency, parentfield) {
+		if (parentfield === "items") {
+			fields = (fields || []).filter((f) => !skip.includes(f));
+		}
+		if (!fields || !fields.length) return;
+		return orig(fields, currency, parentfield);
+	};
+
+	// in case the suffix was already applied before this patch ran
+	frm.reset_currency_labels(skip, "items");
+}
+
+// item_code filter: use the row currency when set, otherwise fall back to the header
+function set_item_query(frm) {
+	frm.set_query("item_code", "items", function (doc, cdt, cdn) {
+		let filters = {};
+		const row = cdt && cdn ? locals[cdt][cdn] : null;
+		const valas = (row && row.custom_valas) || frm.doc.custom_valas;
+
+		if (valas) {
+			filters["custom_valas"] = valas;
+			filters["disabled"] = 0;
+			filters["is_sales_item"] = 1;
+		}
+
+		if (frm.doc.custom_division) {
+			filters["custom_division"] = frm.doc.custom_division;
+		}
+
+		return {
+			filters: filters,
+		};
+	});
+}
+
+// A new row inherits the header currency; buying & selling rates are filled by the
+// custom_valas trigger (from the header when the currency matches, from the API
+// otherwise). Existing rows are left untouched when the header changes.
+function set_row_valas_defaults(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (!row || row.custom_valas) return;
+
+	frappe.model.set_value(cdt, cdn, "custom_valas", frm.doc.custom_valas || frm.doc.currency);
+}
+
+// Row currency changed: fill buying & selling rate with the default rate from the API
+function fetch_row_kurs(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (!row) return;
+
+	const set_kurs = (kurs) => {
+		frappe.model.set_value(cdt, cdn, "custom_kurs", kurs);
+		frappe.model.set_value(cdt, cdn, "custom_kurs_jual", kurs);
+	};
+
+	if (!row.custom_valas) {
+		set_kurs(0);
+		return;
+	}
+
+	if (row.custom_valas === "IDR") {
+		set_kurs(1);
+		return;
+	}
+
+	// Row currency matches the header: reuse the header rate instead of fetching again.
+	// Existing rows are unaffected; this only runs for newly added rows.
+	if (row.custom_valas === frm.doc.custom_valas && flt(frm.doc.custom_kurs)) {
+		set_kurs(flt(frm.doc.custom_kurs));
+		return;
+	}
+
+	frappe.call({
+		method: "erpnext.setup.utils.get_exchange_rate",
+		args: {
+			from_currency: row.custom_valas,
+			to_currency: "IDR",
+			transaction_date: frm.doc.transaction_date || frappe.datetime.get_today(),
+		},
+		callback(r) {
+			if (r.message) {
+				set_kurs(flt(r.message));
+			} else {
+				frappe.show_alert({
+					message: __("Exchange rate {0} to IDR not found", [row.custom_valas]),
+					indicator: "orange",
+				});
+			}
+		},
+	});
+}
 
 function calculate_total_cost(frm, cdt, cdn) {
 	let row = locals[cdt][cdn];
@@ -658,8 +733,8 @@ function make_vendor_invoice(frm) {
 			pi_item.custom_so_detail = row.name;
 			pi_item.custom_cost = row.custom_cost;
 			pi_item.custom_total_cost = row.custom_cost;
-			pi_item.custom_valas = frm.doc.custom_valas || "IDR";
-			pi_item.custom_kurs = frm.doc.custom_kurs || 1;
+			pi_item.custom_valas = row.custom_valas || frm.doc.custom_valas || "IDR";
+			pi_item.custom_kurs = flt(row.custom_kurs) || flt(frm.doc.custom_kurs) || 1;
 		});
 
 		frappe.set_route("Form", "Purchase Invoice", pi.name);
@@ -695,8 +770,8 @@ function make_customer_invoice(frm) {
 			si_item.conversion_factor = row.conversion_factor || 1;
 			si_item.sales_order = frm.doc.name;
 			si_item.so_detail = row.name;
-			si_item.custom_valas = frm.doc.custom_valas || "IDR";
-			si_item.custom_kurs = frm.doc.custom_kurs || 1;
+			si_item.custom_valas = row.custom_valas || frm.doc.currency || "IDR";
+			si_item.custom_kurs = flt(row.custom_kurs_jual) || flt(frm.doc.conversion_rate) || 1;
 		});
 
 		frappe.set_route("Form", "Sales Invoice", si.name);
@@ -718,7 +793,7 @@ function apply_item_row_locks(frm) {
 }
 
 function lock_pi_item_row(row) {
-	["item_code", "qty", "custom_cost", "description"].forEach((fn) => {
+	["item_code", "qty", "custom_cost", "description", "custom_valas", "custom_kurs"].forEach((fn) => {
 		if (row.columns[fn]) {
 			row.toggle_editable(fn, false);
 		}
@@ -733,6 +808,9 @@ function lock_si_item_row(row) {
 		"uom",
 		"rate",
 		"custom_cost",
+		"custom_valas",
+		"custom_kurs",
+		"custom_kurs_jual",
 		"discount_percentage",
 		"discount_amount",
 	].forEach((fn) => {
