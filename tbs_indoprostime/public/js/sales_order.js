@@ -583,6 +583,7 @@ frappe.ui.form.on("Sales Order Item", {
     },
     item_code(frm, cdt, cdn) {
         setTimeout(() => frappe.model.set_value(cdt, cdn, 'qty', 1), 300);
+        fetch_item_tax_flags(frm, cdt, cdn);
     },
 	custom_cost(frm, cdt, cdn) {
 		calculate_total_cost(frm, cdt, cdn);
@@ -648,6 +649,20 @@ function set_row_valas_defaults(frm, cdt, cdn) {
 	if (!row || row.custom_valas) return;
 
 	frappe.model.set_value(cdt, cdn, "custom_valas", frm.doc.custom_valas || frm.doc.currency);
+}
+
+// Taxable & Reimbust are snapshotted from the Item master when the item is picked,
+// then stay editable per row (FoxPro getsoitem.prg: `taxable with item.taxable`).
+// They decide how the Customer Invoice is split later on.
+function fetch_item_tax_flags(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (!row || !row.item_code) return;
+
+	frappe.db.get_value("Item", row.item_code, ["custom_taxable", "custom_reimbust"], (r) => {
+		if (!r) return;
+		frappe.model.set_value(cdt, cdn, "custom_taxable", cint(r.custom_taxable));
+		frappe.model.set_value(cdt, cdn, "custom_reimbust", cint(r.custom_reimbust));
+	});
 }
 
 // Row currency changed: fill buying & selling rate with the default rate from the API
@@ -811,6 +826,8 @@ function lock_si_item_row(row) {
 		"custom_valas",
 		"custom_kurs",
 		"custom_kurs_jual",
+		"custom_taxable",
+		"custom_reimbust",
 		"discount_percentage",
 		"discount_amount",
 	].forEach((fn) => {

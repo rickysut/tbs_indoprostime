@@ -337,7 +337,12 @@ class CustomSalesOrder(SalesOrder):
 			# Invoice, not from the selling tariff (FoxPro append_item: cost = 0).
 			return
 
-		item = frappe.db.get_value("Item", item_code, ["item_name", "stock_uom"], as_dict=True)
+		item = frappe.db.get_value(
+			"Item",
+			item_code,
+			["item_name", "stock_uom", "custom_taxable", "custom_reimbust"],
+			as_dict=True,
+		)
 		if not item:
 			return
 
@@ -355,6 +360,9 @@ class CustomSalesOrder(SalesOrder):
 			"custom_valas": "IDR",
 			"custom_kurs": 1,
 			"custom_kurs_jual": 1,
+			# snapshot from the Item master, same as a row added through the grid
+			"custom_taxable": cint(item.custom_taxable),
+			"custom_reimbust": cint(item.custom_reimbust),
 			"uom": item.stock_uom,
 			"stock_uom": item.stock_uom,
 			"conversion_factor": 1,
