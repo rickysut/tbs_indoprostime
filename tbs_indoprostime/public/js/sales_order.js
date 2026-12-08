@@ -54,12 +54,14 @@ frappe.ui.form.on("Sales Order", {
 		apply_item_row_locks(frm);
 	},
 	refresh(frm) {
+		hide_form_menu_items(frm);
 		hide_add_multiple_button(frm);
 		strip_item_currency_labels(frm);
 
 		if (!frm.is_new()) {
 			apply_item_row_locks(frm);
 			setup_void_button(frm);
+			relabel_cancel_as_unpost(frm);
 		}
 
 		setTimeout(() => {
@@ -86,13 +88,13 @@ frappe.ui.form.on("Sales Order", {
 			frm.remove_custom_button(__("Project"), __("Create"));
 			frm.remove_custom_button(__("Vendor Invoice"), __("Create"));
 
-			if (frm.doc.workflow_state === "To Bill" && !frm.doc.custom_voided) {
+			if (!frm.doc.custom_voided) {
 				frm.add_custom_button(__("Vendor Invoice"), function () {
 					make_vendor_invoice(frm);
 				}, __("Create"));
 			}
 
-			if (frm.doc.workflow_state === "To Bill" && flt(frm.doc.total_qty) > 0 && !frm.doc.custom_voided) {
+			if (flt(frm.doc.total_qty) > 0 && !frm.doc.custom_voided) {
 				frm.add_custom_button(__("Customer Invoice"), function () {
 					make_customer_invoice(frm);
 				}, __("Create"));
@@ -551,6 +553,13 @@ frappe.ui.form.on("Sales Order", {
 		warn_open_so_limit(frm, "custom_branch");
 	},
 
+	onload(frm) {
+		// division & branch sering sudah terisi default saat form dibuka, dan
+		// nilai default tidak memicu trigger field-nya
+		warn_open_so_limit(frm, null);
+		intercept_cancel_button(frm);
+	},
+
 	custom_valas(frm) {
 		// isi kurs terhadap IDR
 		if (!frm.doc.custom_valas) {
@@ -765,40 +774,17 @@ function make_vendor_invoice(frm) {
 }
 
 function make_customer_invoice(frm) {
-	frappe.model.with_doctype("Sales Invoice", () => {
-		let si = frappe.model.get_new_doc("Sales Invoice");
-		si.company = frm.doc.company;
-		si.customer = frm.doc.customer;
-		si.cost_center = frm.doc.cost_center;
-		si.project = frm.doc.project;
-		si.custom_branch = frm.doc.custom_branch;
-		si.custom_division = frm.doc.custom_division;
-		si.custom_customer_order = frm.doc.name;
-		si.currency = frm.doc.currency || frm.doc.custom_valas || "IDR";
-		si.conversion_rate = frm.doc.conversion_rate || frm.doc.custom_kurs || 1;
-		si.posting_date = frappe.datetime.get_today();
-
-		frm.doc.items.forEach((row) => {
-			let si_item = frappe.model.add_child(si, "Sales Invoice Item", "items");
-			si_item.item_code = row.item_code;
-			si_item.item_name = row.item_name;
-			si_item.description = row.description;
-			si_item.qty = row.qty;
-			si_item.rate = row.rate;
-			si_item.price_list_rate = row.rate;
-			si_item.amount = row.amount;
-			si_item.base_rate = row.rate;
-			si_item.base_amount = row.amount;
-			si_item.uom = row.uom;
-			si_item.conversion_factor = row.conversion_factor || 1;
-			si_item.sales_order = frm.doc.name;
-			si_item.so_detail = row.name;
-			si_item.custom_valas = row.custom_valas || frm.doc.currency || "IDR";
-			si_item.custom_kurs = flt(row.custom_kurs_jual) || flt(frm.doc.conversion_rate) || 1;
+	// Penyusunan barisnya ada di bundle customer_invoice.js, dipakai bareng
+	// dengan Get Items From -> Customer Order di form Sales Invoice.
+	tbs_indoprostime.customer_invoice
+		.get_income_accounts(frm.doc.company, frm.doc.items)
+		.then((income_accounts) => {
+			frappe.model.with_doctype("Sales Invoice", () => {
+				const si = frappe.model.get_new_doc("Sales Invoice");
+				tbs_indoprostime.customer_invoice.apply_sales_order(si, frm.doc, income_accounts);
+				frappe.set_route("Form", "Sales Invoice", si.name);
+			});
 		});
-
-		frappe.set_route("Form", "Sales Invoice", si.name);
-	});
 }
 
 function apply_item_row_locks(frm) {
@@ -1369,6 +1355,113 @@ function setup_void_button(frm) {
 	});
 }
 
+// UNPOST: buka kembali SO yang sudah POST menjadi draft, seperti FoxPro Unpost SO.
+//
+// FoxPro tidak punya Cancel penuh untuk SO yang sudah POST, hanya Unpost, jadi
+// tombol Cancel bawaan di form Sales Order dipakai ulang untuk UNPOST: labelnya
+// diganti dan aksinya dialihkan. Khusus Sales Order; DocType lain tidak tersentuh.
+//
+// Dua lapis, karena Frappe memasang tombol itu lewat dua jalur:
+//   1. relabel_cancel_as_unpost() mengganti secondary action yang dipasang
+//      toolbar.js set_page_actions (jalan sebelum trigger "refresh").
+//   2. intercept_cancel_button() menimpa frm.savecancel di instance form, yang
+//      dipanggil tombol itu. Ini yang menjaga kalau toolbar memasang ulang
+//      tombol Cancel secara async (kasus Workflow aktif) setelah refresh.
+//
+// Tombol hanya ada kalau user punya permission Cancel, jadi hak UNPOST ikut
+// permission itu. Server tetap penegaknya (validate_unpost_allowed).
+//
+// Catatan: Cancel lewat list view / bulk action tidak melewati jalur ini.
+function intercept_cancel_button(frm) {
+	if (frm.__tbs_cancel_intercepted) return;
+	frm.__tbs_cancel_intercepted = true;
+
+	frm.savecancel = function () {
+		show_unpost_dialog(frm);
+	};
+}
+
+// Menu form yang dibuang di Sales Order.
+//
+// Delete dibuang supaya setiap nomor SO tetap punya record; draft yang batal
+// dibereskan dengan VOID. Penegaknya di server (CustomSalesOrder.on_trash);
+// sisanya murni penyederhanaan menu.
+//
+// Shortcut didaftarkan terpisah dari <li>-nya (page.js prepare_shortcut_obj ->
+// frappe.ui.keys.add_shortcut), jadi membuang menunya saja tidak mencabut
+// shortcut-nya. frappe.ui.keys.off(key, page) hanya membuang handler milik page
+// ini, handler global dengan tombol yang sama tidak ikut terbawa. Key-nya
+// di-lowercase karena prepare_shortcut_obj menyimpannya begitu.
+//
+// Menu dibangun ulang tiap refresh_header, yang jalan sebelum trigger "refresh",
+// jadi pembuangannya ikut dipanggil tiap refresh.
+const HIDDEN_FORM_MENU_ITEMS = [
+	{ label: "Delete", shortcut: "Shift+Ctrl+D" },
+	{ label: "Email", shortcut: "Ctrl+E" },
+	{ label: "Jump to field", shortcut: "Ctrl+J" },
+	{ label: "Reload" },
+	{ label: "Remind Me", shortcut: "Shift+R" },
+	{ label: "Repeat" },
+];
+
+function hide_form_menu_items(frm) {
+	for (const { label, shortcut } of HIDDEN_FORM_MENU_ITEMS) {
+		frm.page.menu
+			.find(".menu-item-label")
+			.filter((_i, el) => $(el).text().trim() === __(label))
+			.closest("li")
+			.remove();
+
+		if (shortcut) {
+			frappe.ui.keys.off(shortcut.toLowerCase(), frm.page);
+		}
+	}
+}
+
+function relabel_cancel_as_unpost(frm) {
+	if (frm.doc.docstatus !== 1) return;
+
+	// Jangan membuat tombol baru: hanya ganti yang memang sudah dipasang toolbar
+	// (artinya permission Cancel ada dan, kalau ada Workflow, transisinya boleh).
+	const btn = frm.page.btn_secondary;
+	if (!btn || !btn.is(":visible")) return;
+
+	frm.page.set_secondary_action(__("UNPOST"), () => show_unpost_dialog(frm));
+}
+
+function show_unpost_dialog(frm) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("UNPOST Sales Order"),
+		fields: [
+			{
+				fieldname: "reason",
+				fieldtype: "Small Text",
+				label: __("Reason"),
+				reqd: 1,
+			},
+		],
+		primary_action_label: __("UNPOST"),
+		primary_action({ reason }) {
+			frappe.call({
+				method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.unpost_sales_order",
+				args: { name: frm.doc.name, reason },
+				freeze: true,
+				freeze_message: __("Unposting..."),
+				callback({ message }) {
+					if (!message) return;
+					dialog.hide();
+					frappe.show_alert({
+						message: __("Sales Order is a draft again"),
+						indicator: "orange",
+					});
+					frm.reload_doc();
+				},
+			});
+		},
+	});
+	dialog.show();
+}
+
 // FoxPro TmbAdd.Click memblokir saat Add, jadi peringatkan begitu pasangan
 // division + branch lengkap, tidak menunggu Save. validate() di server tetap
 // penegaknya. Cap-nya per division PER BRANCH, bukan gabungan semua branch.
@@ -1394,7 +1487,7 @@ function warn_open_so_limit(frm, changed_field) {
 				message: r.message.message,
 				indicator: "red",
 			});
-			frm.set_value(changed_field, "");
+			if (changed_field) frm.set_value(changed_field, "");
 		},
 	});
 }

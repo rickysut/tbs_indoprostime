@@ -626,6 +626,86 @@ class CustomSalesOrder(SalesOrder):
 		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
 		self.add_comment("Info", _("Voided"))
 
+	def validate_unpost_allowed(self):
+		"""UNPOST hanya untuk SO yang sudah POST, dan hanya oleh pemegang hak Cancel.
+
+		Haknya menumpang permission Cancel, bukan role khusus: UNPOST membatalkan
+		hasil submit, jadi siapa pun yang boleh Cancel boleh UNPOST.
+		"""
+		if self.docstatus != 1:
+			frappe.throw(
+				_("Only a posted Sales Order can be unposted."),
+				title=_("UNPOST Rejected"),
+			)
+		self.check_permission("cancel")
+
+	def unpost(self, reason):
+		"""Buka kembali SO yang sudah POST menjadi draft, seperti FoxPro Unpost SO.
+
+		Cancel + Amend tidak dipakai: Amend membuat dokumen baru sehingga nama SO,
+		po_no (Job No), dan nama baris Sales Order Item ikut berubah, padahal
+		Customer Invoice / Vendor Invoice / TR / PV menyimpan nama baris itu.
+		Jadi docstatus dibalik 1 -> 0 pada dokumen yang sama.
+
+		Baris item tetap terkunci oleh _check_locked_items(); yang terbuka untuk
+		diperbaiki adalah field header.
+		"""
+		self.validate_unpost_allowed()
+
+		reason = (reason or "").strip()
+		if not reason:
+			frappe.throw(_("A reason is required to UNPOST."), title=_("UNPOST Rejected"))
+
+		self.db_set({"docstatus": 0, "custom_posted": None}, update_modified=False)
+		self.reset_children_docstatus()
+		self.set_status(update=True, status="Draft")
+
+		# Keduanya menghitung ulang dari SO yang docstatus-nya 1, jadi cukup
+		# dipanggil lagi setelah flip. update_reserved_qty praktis no-op karena
+		# semua Item di app ini non-stock, tetap dipanggil agar konsisten dengan
+		# on_submit.
+		self.update_reserved_qty()
+		self.update_project()
+		self.reset_workflow_state()
+
+		# Comment menyimpan sendiri siapa (owner) dan kapan (creation), dan satu
+		# baris per UNPOST, jadi riwayat UNPOST berulang tetap lengkap.
+		self.add_comment("Info", _("Unposted: {0}").format(reason))
+
+	def reset_children_docstatus(self):
+		"""Ikutkan baris anak saat docstatus induk diturunkan ke 0.
+
+		Frappe menyamakan docstatus anak dengan induknya hanya lewat set_docstatus()
+		saat save (document.py), dan db_set melewatinya. Tanpa ini baris Sales Order
+		Item dkk tetap docstatus 1 di atas induk yang sudah draft, sampai dokumennya
+		disimpan lagi.
+		"""
+		for df in self.meta.get_table_fields():
+			frappe.db.set_value(
+				df.options,
+				{"parent": self.name, "parenttype": self.doctype},
+				"docstatus",
+				0,
+				update_modified=False,
+			)
+
+	def reset_workflow_state(self):
+		"""Kembalikan workflow_state ke state draft kalau Sales Order punya Workflow aktif.
+
+		Tanpa ini workflow_state tertinggal di state submitted ("To Bill") padahal
+		docstatus sudah 0, sehingga transisi berikutnya tidak cocok.
+		"""
+		from frappe.model.workflow import get_workflow_name
+
+		workflow_name = get_workflow_name(self.doctype)
+		if not workflow_name:
+			return
+
+		workflow = frappe.get_doc("Workflow", workflow_name)
+		draft_state = next((s.state for s in workflow.states if cint(s.doc_status) == 0), None)
+		if draft_state:
+			self.db_set(workflow.workflow_state_field, draft_state, update_modified=False)
+
 	def validate_post_conditions(self):
 		"""POST conditions as in FoxPro faiordentry.scx -> TmbPost.Click.
 
@@ -698,7 +778,40 @@ class CustomSalesOrder(SalesOrder):
 		# POST means submitting the SO, not submitting a Sales Invoice (AIHDR.POSTED)
 		self.db_set("custom_posted", frappe.utils.now(), update_modified=False)
 
+	def before_cancel(self):
+		"""Sales Order tidak boleh di-Cancel sama sekali, hanya UNPOST.
+
+		FoxPro tidak punya Cancel penuh untuk SO; yang ada hanya Unpost. Tombol
+		Cancel di form sudah dialihkan jadi UNPOST, dan ini menutup jalur sisanya:
+		bulk action di list view, REST API, dan bench console.
+
+		Draft yang batal tetap lewat VOID, bukan Cancel -- Frappe sendiri melarang
+		transisi docstatus 0 -> 2.
+		"""
+		frappe.throw(
+			_("A Sales Order cannot be cancelled. Use UNPOST to bring it back to draft."),
+			title=_("Cancel Not Allowed"),
+		)
+
+	def on_trash(self):
+		"""Sales Order tidak boleh dihapus, supaya setiap nomor SO punya record.
+
+		Draft yang batal dibereskan dengan VOID, bukan Delete. Menu Delete sudah
+		disembunyikan di form dan di list view; ini menutup jalur sisanya
+		(REST API, bench console).
+		"""
+		frappe.throw(
+			_("A Sales Order cannot be deleted. VOID it instead so the number keeps a record."),
+			title=_("Delete Not Allowed"),
+		)
+
 	def on_cancel(self):
+		"""Tidak terjangkau lewat jalur normal karena before_cancel selalu throw.
+
+		Tetap dipertahankan untuk satu-satunya celah yang tersisa: pemanggil yang
+		memasang flags.ignore_validate (patch, skrip perbaikan data) melewati
+		before_cancel tetapi tetap menjalankan on_cancel.
+		"""
 		super().on_cancel()
 		# on_cancel runs after the document is written to the DB, so db_set is required
 		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
@@ -735,9 +848,9 @@ def open_so_limit_message(division, branch=None):
 			"custom_voided": ["is", "not set"],
 		},
 	)
-	# FoxPro allows the add while count <= limit, so the real ceiling is
-	# limit + 1 open orders. Kept as-is to stay 1:1 with the legacy app.
-	if open_so <= limit:
+	# max_open_so is the ceiling, so an Add is refused once the branch already
+	# holds that many open orders: max 4 means 4 open SO, not 5.
+	if open_so < limit:
 		return None
 
 	return _(
@@ -753,6 +866,14 @@ def void_sales_order(name):
 	doc.check_permission("write")
 	doc.void()
 	return {"custom_voided": doc.custom_voided}
+
+
+@frappe.whitelist()
+def unpost_sales_order(name, reason=None):
+	"""UNPOST a posted Sales Order from the form; reason is mandatory."""
+	doc = frappe.get_doc("Sales Order", name)
+	doc.unpost(reason)
+	return {"docstatus": doc.docstatus}
 
 
 def ensure_so_items_usable(rows):
@@ -839,6 +960,38 @@ def importer_consignee_query(doctype, txt, searchfield, start, page_len, filters
 		""",
 		{"txt": f"%{txt}%", "start": start, "page_len": page_len},
 	)
+
+
+@frappe.whitelist()
+def get_item_income_accounts(company, item_codes):
+	"""Income Account tiap Item untuk company ini, dari tabel Item Default.
+
+	Customer Invoice dibentuk di sisi klien (make_customer_invoice), bukan lewat
+	mapper ERPNext, jadi baris itemnya tidak pernah melewati get_item_details dan
+	income_account-nya kosong sampai dokumen disimpan. Ini mengisinya lebih awal
+	supaya sudah kelihatan di form.
+
+	Hanya baris Item Default milik company yang diminta yang dipakai; Item tanpa
+	Income Account tidak dikembalikan, biar fallback bawaan ERPNext (Item Group,
+	Brand, lalu default_income_account di Company) tetap jalan saat simpan.
+	"""
+	frappe.has_permission("Sales Invoice", "create", throw=True)
+
+	item_codes = frappe.parse_json(item_codes) if isinstance(item_codes, str) else item_codes
+	item_codes = list({code for code in (item_codes or []) if code})
+	if not company or not item_codes:
+		return {}
+
+	rows = frappe.get_all(
+		"Item Default",
+		filters={
+			"parenttype": "Item",
+			"parent": ["in", item_codes],
+			"company": company,
+		},
+		fields=["parent", "income_account"],
+	)
+	return {row.parent: row.income_account for row in rows if row.income_account}
 
 
 @frappe.whitelist()

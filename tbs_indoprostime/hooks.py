@@ -31,6 +31,7 @@ app_include_js = [
 	"horizontal_layout.bundle.js",
 	"show_empty_read_only.bundle.js",
 	"gl_buttons.bundle.js",
+	"customer_invoice.bundle.js",
 ]
 
 # include js in doctype views
@@ -56,6 +57,10 @@ doctype_js = {
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
+doctype_list_js = {
+	"Sales Order": "public/js/sales_order_list.js",
+}
+
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}

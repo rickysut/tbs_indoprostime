@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
 from tbs_indoprostime.tbs_indoprostime.overrides.sales_order import ensure_so_items_usable
@@ -32,6 +33,27 @@ class CustomSalesInvoice(SalesInvoice):
 		materai_changed = sales_tax.set_materai(self)
 		if pph_changed or materai_changed:
 			super().calculate_taxes_and_totals()
+
+	def check_prev_docstatus(self):
+		"""Jangan menuntut Sales Order sudah submit; Delivery Note tetap diperiksa.
+
+		ERPNext menolak submit Customer Invoice kalau Sales Order-nya masih draft
+		(SalesInvoice.check_prev_docstatus). Di app ini aturan itu mengunci diri
+		sendiri: POST Sales Order justru mensyaratkan setiap baris sudah punya
+		Customer Invoice (validate_post_conditions di overrides/sales_order.py),
+		jadi invoice tidak akan pernah bisa disubmit.
+
+		FoxPro memang membuat dan mem-POST invoice saat SO masih open:
+		fbuatfaktur.scx tidak memeriksa status SO, dan POST ke ledger di
+		invoice.scx hanya memeriksa voided, periode, dan otorisasi. SO di-POST
+		paling akhir lewat so_post.prg.
+		"""
+		for d in self.get("items"):
+			if (
+				d.delivery_note
+				and frappe.db.get_value("Delivery Note", d.delivery_note, "docstatus", cache=True) != 1
+			):
+				frappe.throw(_("Delivery Note {0} is not submitted").format(d.delivery_note))
 
 	def on_submit(self):
 		super().on_submit()
