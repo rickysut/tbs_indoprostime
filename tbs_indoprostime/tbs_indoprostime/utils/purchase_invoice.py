@@ -4,6 +4,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from tbs_indoprostime.tbs_indoprostime.overrides.sales_order import ensure_so_items_usable
+
 
 @frappe.whitelist()
 def get_used_so_item_details(so_name):
@@ -49,6 +51,8 @@ def sales_order_query(
 		**filters,
 		"docstatus": 0,
 		"workflow_state": "To Bill",
+		# a voided SO is dead: its items must not be pickable here
+		"custom_voided": ["is", "not set"],
 	}
 
 	data = frappe.get_list(
@@ -187,6 +191,7 @@ def _check_not_in_tr_or_pv(doc):
 
 
 def update_sales_order_costs(doc, method=None):
+	ensure_so_items_usable([(item.idx, item.custom_so_detail) for item in doc.items])
 	_check_not_in_tr_or_pv(doc)
 	for item in doc.items:
 		if not item.custom_so_detail:

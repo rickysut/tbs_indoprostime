@@ -59,6 +59,7 @@ frappe.ui.form.on("Sales Order", {
 
 		if (!frm.is_new()) {
 			apply_item_row_locks(frm);
+			setup_void_button(frm);
 		}
 
 		setTimeout(() => {
@@ -85,13 +86,13 @@ frappe.ui.form.on("Sales Order", {
 			frm.remove_custom_button(__("Project"), __("Create"));
 			frm.remove_custom_button(__("Vendor Invoice"), __("Create"));
 
-			if (frm.doc.workflow_state === "To Bill") {
+			if (frm.doc.workflow_state === "To Bill" && !frm.doc.custom_voided) {
 				frm.add_custom_button(__("Vendor Invoice"), function () {
 					make_vendor_invoice(frm);
 				}, __("Create"));
 			}
 
-			if (frm.doc.workflow_state === "To Bill" && flt(frm.doc.total_qty) > 0) {
+			if (frm.doc.workflow_state === "To Bill" && flt(frm.doc.total_qty) > 0 && !frm.doc.custom_voided) {
 				frm.add_custom_button(__("Customer Invoice"), function () {
 					make_customer_invoice(frm);
 				}, __("Create"));
@@ -531,26 +532,7 @@ frappe.ui.form.on("Sales Order", {
 			return;
 		}
 
-		// FoxPro TmbAdd.Click blocked at Add time, so warn as soon as the
-		// division is picked instead of waiting for Save. validate() on the
-		// server is still the one that enforces it.
-		if (frm.is_new()) {
-			const division = frm.doc.custom_division;
-			frappe.call({
-				method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.check_open_so_limit",
-				args: { division: division },
-				callback(r) {
-					if (!r.message || !r.message.message) return;
-					if (frm.doc.custom_division !== division) return;
-					frappe.msgprint({
-						title: __("Open SO Limit"),
-						message: r.message.message,
-						indicator: "red",
-					});
-					frm.set_value("custom_division", "");
-				},
-			});
-		}
+		warn_open_so_limit(frm, "custom_division");
 
 		frappe.call({
 			method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.get_project_and_cost_center",
@@ -562,6 +544,11 @@ frappe.ui.form.on("Sales Order", {
 				}
 			},
 		});
+	},
+
+	custom_branch(frm) {
+		// cap open SO dihitung per branch, jadi ganti branch harus dicek ulang
+		warn_open_so_limit(frm, "custom_branch");
 	},
 
 	custom_valas(frm) {
@@ -1349,4 +1336,65 @@ function hide_add_multiple_button(frm) {
 	$("<style id='pi-hide-add-multiple-style'>")
 		.text(".pi-hide-add-multiple .grid-add-multiple-rows { display: none !important; }")
 		.appendTo("head");
+}
+
+// VOID: batalkan SO draft tanpa menghapusnya, seperti FoxPro TmbVoid.
+// Baris item tetap ada; SO yang di-VOID hilang dari hitungan open SO dan
+// dari pilihan Sales Order di TR / Vendor Invoice.
+function setup_void_button(frm) {
+	if (frm.doc.docstatus !== 0) return;
+
+	if (frm.doc.custom_voided) {
+		frm.page.set_indicator(__("Voided"), "red");
+		return;
+	}
+
+	frm.add_custom_button(__("VOID"), () => {
+		frappe.confirm(
+			__("VOID this Sales Order? It cannot be un-voided, only duplicated."),
+			() => {
+				frappe.call({
+					method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.void_sales_order",
+					args: { name: frm.doc.name },
+					freeze: true,
+					freeze_message: __("Voiding..."),
+					callback({ message }) {
+						if (!message) return;
+						frappe.show_alert({ message: __("Sales Order voided"), indicator: "red" });
+						frm.reload_doc();
+					},
+				});
+			}
+		);
+	});
+}
+
+// FoxPro TmbAdd.Click memblokir saat Add, jadi peringatkan begitu pasangan
+// division + branch lengkap, tidak menunggu Save. validate() di server tetap
+// penegaknya. Cap-nya per division PER BRANCH, bukan gabungan semua branch.
+//
+// Keduanya wajib ada sebelum menghitung: pilih division dulu (branch kosong)
+// tidak memunculkan alert, nanti saat branch dipilih baru dihitung -- dan
+// sebaliknya kalau branch dipilih lebih dulu.
+function warn_open_so_limit(frm, changed_field) {
+	if (!frm.is_new() || !frm.doc.custom_division || !frm.doc.custom_branch) return;
+
+	const division = frm.doc.custom_division;
+	const branch = frm.doc.custom_branch;
+
+	frappe.call({
+		method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.check_open_so_limit",
+		args: { division: division, branch: branch },
+		callback(r) {
+			if (!r.message || !r.message.message) return;
+			// nilainya sudah berubah lagi sejak request dikirim
+			if (frm.doc.custom_division !== division || frm.doc.custom_branch !== branch) return;
+			frappe.msgprint({
+				title: __("Open SO Limit"),
+				message: r.message.message,
+				indicator: "red",
+			});
+			frm.set_value(changed_field, "");
+		},
+	});
 }

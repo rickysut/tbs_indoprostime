@@ -16,6 +16,23 @@ LOCKED_BY_FIELDS = (
 	"custom_pv_no",
 )
 
+# Field -> document label, for the VOID rejection message (FoxPro TmbVoid)
+VOID_BLOCKING_FIELDS = (
+	("custom_customer_invoice", "Customer Invoice"),
+	("custom_purchase_invoice", "Vendor Invoice"),
+	("custom_ntr", "TR"),
+	("custom_pv_no", "PV"),
+)
+
+# Documents that hold a Sales Order Item row name but only stamp the fields
+# above when they are submitted, so their drafts must be looked up separately.
+# TR is not listed: it stamps custom_ntr already on save (on_update), and a PV
+# always comes from a TR, so custom_ntr covers both.
+SO_ITEM_REFERENCES = (
+	("Sales Invoice Item", "so_detail", "Customer Invoice"),
+	("Purchase Invoice Item", "custom_so_detail", "Vendor Invoice"),
+)
+
 
 class CustomSalesOrder(SalesOrder):
 	"""Custom Sales Order controller for TBS Indoprostime app."""
@@ -431,11 +448,11 @@ class CustomSalesOrder(SalesOrder):
 			self.payment_schedule = []
 
 	def _check_open_so_limit(self):
-		"""Block a new SO once the division is over its open-SO cap."""
-		if not self.is_new() or not self.custom_division:
+		"""Block a new SO once this division and branch are over the open-SO cap."""
+		if not self.is_new() or not self.custom_division or not self.custom_branch:
 			return
 
-		message = open_so_limit_message(self.custom_division)
+		message = open_so_limit_message(self.custom_division, self.custom_branch)
 		if message:
 			frappe.throw(message, title=_("Open SO Limit"))
 
@@ -554,6 +571,61 @@ class CustomSalesOrder(SalesOrder):
 		for idx, row in enumerate(self.items, start=1):
 			row.idx = idx
 
+	def validate_void_allowed(self):
+		"""VOID conditions as in FoxPro faiordentry.scx -> TmbVoid.Click.
+
+		VOID only applies to a draft SO. A submitted SO is already POSTed, and
+		POST requires every row to carry an invoice/TR/PV, so no submitted SO
+		could ever pass this check.
+
+		Rows are kept, unlike FoxPro: TR/PV/Vendor Invoice/Customer Invoice
+		reference an SO row by its row name, and every SO picker already filters
+		custom_voided out.
+		"""
+		if self.docstatus != 0:
+			frappe.throw(
+				_("Only a draft Sales Order can be voided."),
+				title=_("VOID Rejected"),
+			)
+		if self.custom_voided:
+			frappe.throw(_("This Sales Order is already voided."), title=_("VOID Rejected"))
+
+		# idx -> which document holds the row
+		blocked = {}
+		for row in self.items:
+			for fieldname, label in VOID_BLOCKING_FIELDS:
+				value = row.get(fieldname)
+				if value:
+					blocked[row.idx] = f"{label} {value}"
+					break
+
+		idx_by_name = {row.name: row.idx for row in self.items if row.name}
+		if idx_by_name:
+			for doctype, fieldname, label in SO_ITEM_REFERENCES:
+				refs = frappe.get_all(
+					doctype,
+					filters={fieldname: ["in", list(idx_by_name)], "docstatus": ["<", 2]},
+					fields=[fieldname, "parent"],
+				)
+				for ref in refs:
+					blocked.setdefault(idx_by_name[ref.get(fieldname)], f"{label} {ref.parent}")
+
+		if blocked:
+			frappe.throw(
+				_("Can't VOID: Invoice/PV/IP exists. {0}").format(
+					"; ".join(
+						_("row {0}: {1}").format(idx, blocked[idx]) for idx in sorted(blocked)
+					)
+				),
+				title=_("VOID Rejected"),
+			)
+
+	def void(self):
+		"""Stamp this draft SO as voided; it stops counting as an open SO."""
+		self.validate_void_allowed()
+		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
+		self.add_comment("Info", _("Voided"))
+
 	def validate_post_conditions(self):
 		"""POST conditions as in FoxPro faiordentry.scx -> TmbPost.Click.
 
@@ -633,15 +705,23 @@ class CustomSalesOrder(SalesOrder):
 		self.db_set("custom_posted", None, update_modified=False)
 
 
-def open_so_limit_message(division):
-	"""Reason a new SO for this division must be rejected, or None.
+def open_so_limit_message(division, branch=None):
+	"""Reason a new SO for this division and branch must be rejected, or None.
 
 	FoxPro faiordentry.scx -> TmbAdd.Click. FoxPro reads the cap from
 	MANAGER.DBF ("MAX AI" etc.); here it lives on Division.max_open_so,
 	0 meaning no limit. An SO counts as open while it is neither posted nor
 	voided, same as FoxPro. The FoxPro date filter (written >= 01/07/2019) is
 	dropped: ERPNext holds no data from before it.
+
+	The cap is counted per branch: every branch may hold up to max_open_so open
+	orders of its own, not all branches together. The count needs both halves of
+	the pair, so nothing is checked until division and branch are both filled,
+	whichever of the two the user picks first.
 	"""
+	if not division or not branch:
+		return None
+
 	limit = cint(frappe.db.get_value("Division", division, "max_open_so"))
 	if not limit:
 		return None
@@ -650,6 +730,7 @@ def open_so_limit_message(division):
 		"Sales Order",
 		{
 			"custom_division": division,
+			"custom_branch": branch,
 			"custom_posted": ["is", "not set"],
 			"custom_voided": ["is", "not set"],
 		},
@@ -660,18 +741,72 @@ def open_so_limit_message(division):
 		return None
 
 	return _(
-		"Cannot add: division {0} has {1} open SO, max {2}. "
+		"Cannot add: division {0} branch {1} has {2} open SO, max {3}. "
 		"POST your other SO first to free up the limit."
-	).format(division, open_so, limit)
+	).format(division, branch, open_so, limit)
 
 
 @frappe.whitelist()
-def check_open_so_limit(division):
-	"""Same check as the controller, for the form to run when a division is picked."""
+def void_sales_order(name):
+	"""VOID a draft Sales Order from the form."""
+	doc = frappe.get_doc("Sales Order", name)
+	doc.check_permission("write")
+	doc.void()
+	return {"custom_voided": doc.custom_voided}
+
+
+def ensure_so_items_usable(rows):
+	"""Reject Sales Order rows whose Sales Order is voided or cancelled.
+
+	rows: iterable of (idx, so_detail). Used by Vendor Invoice and Customer
+	Invoice, which keep the SO row name in their own rows and would otherwise
+	still accept a stale pick after the SO was voided.
+	"""
+	rows = [(idx, so_detail) for idx, so_detail in rows if so_detail]
+	if not rows:
+		return
+
+	parent_by_detail = {
+		row.name: row.parent
+		for row in frappe.get_all(
+			"Sales Order Item",
+			filters={"name": ["in", list({so_detail for _idx, so_detail in rows})]},
+			fields=["name", "parent"],
+		)
+	}
+	if not parent_by_detail:
+		return
+
+	unusable = {
+		so.name
+		for so in frappe.get_all(
+			"Sales Order",
+			filters={"name": ["in", list(set(parent_by_detail.values()))]},
+			fields=["name", "docstatus", "custom_voided"],
+		)
+		if so.docstatus == 2 or so.custom_voided
+	}
+	if not unusable:
+		return
+
+	for idx, so_detail in rows:
+		sales_order = parent_by_detail.get(so_detail)
+		if sales_order in unusable:
+			frappe.throw(
+				_("Row {0}: Sales Order {1} is voided or cancelled, its items cannot be used.").format(
+					idx, sales_order
+				),
+				title=_("Voided Sales Order"),
+			)
+
+
+@frappe.whitelist()
+def check_open_so_limit(division, branch=None):
+	"""Same check as the controller, for the form to run on division/branch pick."""
 	frappe.has_permission("Sales Order", "create", throw=True)
-	if not division:
+	if not division or not branch:
 		return {}
-	return {"message": open_so_limit_message(division)}
+	return {"message": open_so_limit_message(division, branch)}
 
 
 @frappe.whitelist()

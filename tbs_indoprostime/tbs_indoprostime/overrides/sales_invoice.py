@@ -4,6 +4,7 @@
 import frappe
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
+from tbs_indoprostime.tbs_indoprostime.overrides.sales_order import ensure_so_items_usable
 from tbs_indoprostime.tbs_indoprostime.utils import sales_tax
 
 
@@ -11,6 +12,7 @@ class CustomSalesInvoice(SalesInvoice):
 	"""Custom Sales Invoice controller for TBS Indoprostime app."""
 
 	def validate(self):
+		ensure_so_items_usable([(item.idx, item.so_detail) for item in self.items])
 		super().validate()
 		sales_tax.validate_tax_invoice_no(self)
 
