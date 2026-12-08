@@ -37,13 +37,14 @@ class CustomSalesOrder(SalesOrder):
 
 
 	def set_title(self):
-		customer = self.customer or ""
-		division = self.custom_division or ""
-		name_without_division = self.name
-		if division and self.name:
-			name_without_division = self.name[-9:]
-		self.title = f"{division}{customer}-{name_without_division}"
-		self.po_no = f"{division}-{name_without_division}"
+		# FoxPro m_sono: DEPT + DIVISI + CUSTCODE + '-' + ORDER
+		order_no = self.name.rsplit("-", 1)[-1] if self.name else ""
+		self.title = f"{self.custom_division or ''}{self.customer or ''}-{order_no}"
+		# po_no is this app's Job No, generated on every save. Names created by the
+		# current scheme already are division + number, so po_no comes out equal to
+		# the name; older names (shared counter, no division prefix) still get the
+		# division put back. Console Entry and Temporary Receipt look the SO up by po_no.
+		self.po_no = f"{self.custom_division or ''}-{order_no}"
 
 	# def before_validate(self):
 	# 	self.ensure_items()
