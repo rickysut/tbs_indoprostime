@@ -9,7 +9,8 @@
   "division_code",
   "description",
   "column_break_wobk",
-  "gl_refund"
+  "gl_refund",
+  "max_open_so"
  ],
  "fields": [
   {
@@ -39,12 +40,20 @@
   {
    "fieldname": "column_break_wobk",
    "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "0 = tanpa batas",
+   "fieldname": "max_open_so",
+   "fieldtype": "Int",
+   "label": "Max Open SO",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-10 09:21:40.825059",
+ "modified": "2026-12-08 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Division",

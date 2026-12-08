@@ -531,6 +531,27 @@ frappe.ui.form.on("Sales Order", {
 			return;
 		}
 
+		// FoxPro TmbAdd.Click blocked at Add time, so warn as soon as the
+		// division is picked instead of waiting for Save. validate() on the
+		// server is still the one that enforces it.
+		if (frm.is_new()) {
+			const division = frm.doc.custom_division;
+			frappe.call({
+				method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.check_open_so_limit",
+				args: { division: division },
+				callback(r) {
+					if (!r.message || !r.message.message) return;
+					if (frm.doc.custom_division !== division) return;
+					frappe.msgprint({
+						title: __("Open SO Limit"),
+						message: r.message.message,
+						indicator: "red",
+					});
+					frm.set_value("custom_division", "");
+				},
+			});
+		}
+
 		frappe.call({
 			method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.get_project_and_cost_center",
 			args: { division: frm.doc.custom_division },

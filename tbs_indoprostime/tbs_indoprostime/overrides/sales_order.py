@@ -430,7 +430,17 @@ class CustomSalesOrder(SalesOrder):
 		if self.get("items") and self.get("payment_schedule"):
 			self.payment_schedule = []
 
+	def _check_open_so_limit(self):
+		"""Block a new SO once the division is over its open-SO cap."""
+		if not self.is_new() or not self.custom_division:
+			return
+
+		message = open_so_limit_message(self.custom_division)
+		if message:
+			frappe.throw(message, title=_("Open SO Limit"))
+
 	def validate(self):
+		self._check_open_so_limit()
 		self._check_locked_items()
 		self.update_rate()
 		self.validate_duplicate_item_code()
@@ -512,6 +522,37 @@ class CustomSalesOrder(SalesOrder):
 		if not self.get("items"):
 			frappe.throw(_("Cost required before submit!"))
 		self.validate_post_conditions()
+		self.remove_empty_items()
+
+	def remove_empty_items(self):
+		"""Drop rows that carry no value at POST time.
+
+		FoxPro faiordentry.scx -> TmbPost.Click, after update_detail:
+		    if empty(amount) and empty(cost) and empty(invoice + pv + vinvoice)
+		       delete
+
+		custom_ntr is kept in the guard as well, unlike FoxPro: an SO row
+		referenced by a TR must survive, otherwise the TR points at a row that
+		no longer exists (see _check_locked_items, which locks those rows).
+
+		Removed rows have amount = 0 and cost = 0, so no total needs recomputing.
+		"""
+		kept = [
+			d
+			for d in self.items
+			if flt(d.amount)
+			or flt(d.custom_cost)
+			or d.custom_customer_invoice
+			or d.custom_pv_no
+			or d.custom_purchase_invoice
+			or d.custom_ntr
+		]
+		if len(kept) == len(self.items):
+			return
+
+		self.items = kept
+		for idx, row in enumerate(self.items, start=1):
+			row.idx = idx
 
 	def validate_post_conditions(self):
 		"""POST conditions as in FoxPro faiordentry.scx -> TmbPost.Click.
@@ -590,6 +631,48 @@ class CustomSalesOrder(SalesOrder):
 		# on_cancel runs after the document is written to the DB, so db_set is required
 		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
 		self.db_set("custom_posted", None, update_modified=False)
+
+
+def open_so_limit_message(division):
+	"""Reason a new SO for this division must be rejected, or None.
+
+	FoxPro faiordentry.scx -> TmbAdd.Click. FoxPro reads the cap from
+	MANAGER.DBF ("MAX AI" etc.); here it lives on Division.max_open_so,
+	0 meaning no limit. An SO counts as open while it is neither posted nor
+	voided, same as FoxPro. The FoxPro date filter (written >= 01/07/2019) is
+	dropped: ERPNext holds no data from before it.
+	"""
+	limit = cint(frappe.db.get_value("Division", division, "max_open_so"))
+	if not limit:
+		return None
+
+	open_so = frappe.db.count(
+		"Sales Order",
+		{
+			"custom_division": division,
+			"custom_posted": ["is", "not set"],
+			"custom_voided": ["is", "not set"],
+		},
+	)
+	# FoxPro allows the add while count <= limit, so the real ceiling is
+	# limit + 1 open orders. Kept as-is to stay 1:1 with the legacy app.
+	if open_so <= limit:
+		return None
+
+	return _(
+		"Cannot add: division {0} has {1} open SO, max {2}. "
+		"POST your other SO first to free up the limit."
+	).format(division, open_so, limit)
+
+
+@frappe.whitelist()
+def check_open_so_limit(division):
+	"""Same check as the controller, for the form to run when a division is picked."""
+	frappe.has_permission("Sales Order", "create", throw=True)
+	if not division:
+		return {}
+	return {"message": open_so_limit_message(division)}
+
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
