@@ -7,6 +7,8 @@ from frappe import _
 from frappe.utils import flt, cint
 from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
 
+from tbs_indoprostime.utils.audit_log import log_audit
+
 
 # An SO row is locked once it is referenced by any of these downstream documents
 LOCKED_BY_FIELDS = (
@@ -625,6 +627,7 @@ class CustomSalesOrder(SalesOrder):
 		self.validate_void_allowed()
 		self.db_set("custom_voided", frappe.utils.now(), update_modified=False)
 		self.add_comment("Info", _("Voided"))
+		log_audit(self.doctype, self.name, "VOID")
 
 	def validate_unpost_allowed(self):
 		"""UNPOST hanya untuk SO yang sudah POST, dan hanya oleh pemegang hak Cancel.
@@ -671,6 +674,7 @@ class CustomSalesOrder(SalesOrder):
 		# Comment menyimpan sendiri siapa (owner) dan kapan (creation), dan satu
 		# baris per UNPOST, jadi riwayat UNPOST berulang tetap lengkap.
 		self.add_comment("Info", _("Unposted: {0}").format(reason))
+		log_audit(self.doctype, self.name, "UN-POST", reason)
 
 	def reset_children_docstatus(self):
 		"""Ikutkan baris anak saat docstatus induk diturunkan ke 0.
@@ -777,6 +781,7 @@ class CustomSalesOrder(SalesOrder):
 		super().on_submit()
 		# POST means submitting the SO, not submitting a Sales Invoice (AIHDR.POSTED)
 		self.db_set("custom_posted", frappe.utils.now(), update_modified=False)
+		log_audit(self.doctype, self.name, "POST")
 
 	def before_cancel(self):
 		"""Sales Order tidak boleh di-Cancel sama sekali, hanya UNPOST.
@@ -919,6 +924,23 @@ def ensure_so_items_usable(rows):
 				),
 				title=_("Voided Sales Order"),
 			)
+
+
+def get_open_sales_order(name):
+	"""Sales Order yang masih boleh melahirkan dokumen hilir, seperti editable('ORDER') di FoxPro.
+
+	Dipakai Temporary Receipt dan Vendor Invoice, supaya syaratnya satu pintu.
+	"""
+	sales_order = frappe.get_doc("Sales Order", name)
+	sales_order.check_permission("read")
+	if sales_order.docstatus != 0 or sales_order.custom_posted or sales_order.custom_voided:
+		frappe.throw(_("Sales Order {0} is already posted or voided").format(name))
+	return sales_order
+
+
+def so_item_currency(sales_order, row):
+	"""Currency line Sales Order; kalau baris kosong ikut header, seperti valas di FoxPro."""
+	return row.custom_valas or sales_order.custom_valas or sales_order.currency
 
 
 @frappe.whitelist()

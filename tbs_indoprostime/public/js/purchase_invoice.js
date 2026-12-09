@@ -129,9 +129,10 @@ function open_customer_order_dialog(frm) {
 		return;
 	}
 
+	// "SO masih terbuka" ditentukan sales_order_query di server (draft, belum
+	// POST, belum VOID). Dulu di sini ada workflow_state: "To Bill" yang membuat
+	// daftarnya selalu kosong.
 	const filters = {
-		docstatus: 0,
-		workflow_state: "To Bill",
 		custom_division: frm.doc.custom_division,
 	};
 	const existing_so_details = (frm.doc.items || [])
@@ -184,6 +185,13 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 						read_only: 1,
 					},
 					{
+						fieldname: "currency",
+						fieldtype: "Data",
+						in_list_view: 1,
+						label: __("Currency"),
+						read_only: 1,
+					},
+					{
 						fieldname: "custom_cost",
 						fieldtype: "Currency",
 						in_list_view: 1,
@@ -201,42 +209,67 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 				return;
 			}
 
-			const so_name = d.get_value("source_so");
-			const so = frappe.model.get_doc("Sales Order", so_name);
-			const so_valas = so.custom_valas || "IDR";
-			const so_kurs = flt(so.custom_kurs) || 1;
-
-			// Jika PI belum punya currency, ikuti SO pertama
-			const is_new_pi = !(frm.doc.items || []).length;
-			if (is_new_pi) {
-				frappe.model.set_value(frm.doctype, frm.docname, "currency", so_valas);
-				frappe.model.set_value(frm.doctype, frm.docname, "exchange_rate", so_kurs);
+			// Satu Vendor Invoice satu valas, seperti filter valas di FoxPro
+			// (fSoitem_ap.scx: "Currency doesn't match !!! You should select item of ...").
+			// Daftar item sudah disaring ke valas PI kalau PI sudah berisi, jadi
+			// cek ini hanya menutup kasus PI yang masih kosong.
+			const currencies = [...new Set(rows.map((row) => row.currency))];
+			if (currencies.length > 1) {
+				frappe.msgprint({
+					message: __("Please select items of one currency only. Selected: {0}", [
+						currencies.join(", "),
+					]),
+					title: __("Currency Does Not Match"),
+					indicator: "red",
+				});
+				return;
 			}
 
-			const pi_currency = frm.doc.currency || so_valas;
-			const pi_rate = flt(frm.doc.exchange_rate) || so_kurs || 1;
+			const so_name = d.get_value("source_so");
+			const row_currency = currencies[0];
+			const row_kurs = flt(rows[0].kurs) || 1;
+
+			// PI kosong: valas dan kurs ikut baris yang dipilih, bukan header SO --
+			// app ini menyimpan valas per baris SO. Fieldnya `conversion_rate`;
+			// Purchase Invoice tidak punya `exchange_rate`.
+			if (!(frm.doc.items || []).length) {
+				frappe.model.set_value(frm.doctype, frm.docname, "currency", row_currency);
+				frappe.model.set_value(frm.doctype, frm.docname, "conversion_rate", row_kurs);
+			} else if (frm.doc.currency !== row_currency) {
+				frappe.msgprint({
+					message: __("This Vendor Invoice is in {0}. Items in {1} cannot be mixed in.", [
+						frm.doc.currency,
+						row_currency,
+					]),
+					title: __("Currency Does Not Match"),
+					indicator: "red",
+				});
+				return;
+			}
 
 			for (const row of rows) {
+				// Cost masuk apa adanya, tanpa konversi: update_sales_order_costs
+				// menulis `rate` ini balik jadi custom_cost baris SO, jadi nilai
+				// terkonversi akan merusak cost di Customer Order. Valas sudah
+				// dipastikan sama di atas.
 				const custom_cost = flt(row.custom_cost);
-				const rate = pi_currency === so_valas
-					? custom_cost
-					: (custom_cost * so_kurs) / pi_rate;
+
+				// qty ikut baris Sales Order, rate tetap cost per unit
+				const qty = flt(row.qty) || 1;
 
 				const pi_item = frappe.model.add_child(frm.doc, "Purchase Invoice Item", "items");
 				pi_item.item_code = row.item_code;
 				pi_item.item_name = row.item_name;
 				pi_item.description = row.description;
 				pi_item.uom = row.uom;
-				pi_item.qty = 1;
-				pi_item.rate = rate;
-				pi_item.price_list_rate = rate;
-				pi_item.amount = rate;
-				pi_item.base_rate = rate;
-				pi_item.base_amount = rate;
+				pi_item.qty = qty;
+				pi_item.rate = custom_cost;
+				pi_item.price_list_rate = custom_cost;
+				pi_item.amount = custom_cost * qty;
 				pi_item.custom_cost = custom_cost;
-				pi_item.custom_total_cost = custom_cost;
-				pi_item.custom_valas = so_valas;
-				pi_item.custom_kurs = so_kurs;
+				pi_item.custom_total_cost = custom_cost * qty;
+				pi_item.custom_valas = row.currency;
+				pi_item.custom_kurs = flt(row.kurs) || 1;
 				pi_item.custom_customer_order = so_name;
 				pi_item.custom_so_detail = row.so_detail;
 				pi_item.sales_order = so_name;
@@ -271,6 +304,12 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 						callback: (r) => {
 							if (r.exc) return;
 							const used = new Set([...(r.message || []), ...(existing_so_details || [])]);
+
+							// Valas PI mengunci pilihan begitu PI sudah berisi item;
+							// PI yang masih kosong boleh melihat semua valas lalu
+							// mengikuti baris yang dipilih.
+							const pi_currency = (frm.doc.items || []).length ? frm.doc.currency : null;
+
 							const rows = so.items
 								.filter((row) => !used.has(row.name))
 								.map((row) => ({
@@ -280,8 +319,14 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 									custom_cost: row.custom_cost,
 									description: row.description,
 									uom: row.uom,
+									qty: row.qty,
+									// urutan sama dengan so_item_currency() di server
+									currency:
+										row.custom_valas || so.custom_valas || so.currency || "IDR",
+									kurs: flt(row.custom_kurs) || flt(so.custom_kurs) || 1,
 									__checked: 0,
-								}));
+								}))
+								.filter((row) => !pi_currency || row.currency === pi_currency);
 							d.fields_dict.items.df.data = rows;
 							d.fields_dict.items.grid.refresh();
 						},

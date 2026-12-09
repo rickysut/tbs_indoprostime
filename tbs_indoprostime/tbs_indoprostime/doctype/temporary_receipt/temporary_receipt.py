@@ -7,6 +7,10 @@ from frappe.utils import cint, flt, now, strip_html, today
 from tbs_indoprostime.tbs_indoprostime.doctype.console_entry.console_entry import (
 	get_project_and_cost_center_by_division,
 )
+from tbs_indoprostime.tbs_indoprostime.overrides.sales_order import (
+	get_open_sales_order,
+	so_item_currency,
+)
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
@@ -37,14 +41,12 @@ class TemporaryReceipt(AccountsController):
 	def validate_items(self):
 		sales_order = get_open_sales_order(self.sales_order) if self.sales_order else None
 		if sales_order:
-			if (sales_order.custom_valas or sales_order.currency) != self.currency:
-				frappe.throw(_("Currency does not match Sales Order {0}").format(sales_order.name))
 			self.update(get_order_header(sales_order))
 
 		old = self.get_doc_before_save()
 		previous_costs = {row.so_detail: row.previous_cost for row in old.items} if old else {}
 		used = set()
-		available = get_available_so_items(sales_order, self.name) if sales_order else []
+		available = get_available_so_items(sales_order, self.name, self.currency) if sales_order else []
 
 		for row in self.items:
 			if flt(row.tr_cost) <= 0:
@@ -74,6 +76,9 @@ class TemporaryReceipt(AccountsController):
 			used.add(row.so_detail)
 
 			so_item = check_so_item(row.so_detail, self.sales_order, self.name, row.idx)
+			# Satu TR satu currency, seperti filter valas di FoxPro (tmbTR / trentry)
+			if so_item_currency(sales_order, so_item) != self.currency:
+				frappe.throw(_("Row {0}: Item currency is not {1}").format(row.idx, self.currency))
 			row.item_code = so_item.item_code
 			row.description = so_item.description
 			row.previous_cost = previous_costs.get(row.so_detail, so_item.custom_cost)
@@ -205,14 +210,6 @@ class TemporaryReceipt(AccountsController):
 				set_so_item(row.so_detail, row.previous_cost, {"custom_ntr": None})
 
 
-def get_open_sales_order(name):
-	sales_order = frappe.get_doc("Sales Order", name)
-	sales_order.check_permission("read")
-	if sales_order.docstatus != 0 or sales_order.custom_posted or sales_order.custom_voided:
-		frappe.throw(_("Sales Order {0} is already posted or voided").format(name))
-	return sales_order
-
-
 def get_order_header(sales_order):
 	header = {
 		"job_no": sales_order.po_no,
@@ -245,6 +242,7 @@ def check_so_item(so_detail, sales_order, tr_name, idx):
 			"item_code",
 			"description",
 			"custom_cost",
+			"custom_valas",
 			"custom_purchase_invoice",
 			"custom_ntr",
 			"custom_pv_no",
@@ -277,7 +275,17 @@ def set_so_item(so_detail, cost, values):
 	frappe.db.set_value("Sales Order", so_item.parent, "modified", now(), update_modified=False)
 
 
-def get_available_so_items(doc, temporary_receipt=None):
+def get_tr_exchange_rate(sales_order, rows, currency):
+	"""Kurs TR: dari header Sales Order kalau currency-nya sama, kalau beda dari baris terpilih."""
+	if currency == (sales_order.custom_valas or sales_order.currency):
+		return flt(sales_order.custom_kurs) or 1
+	for row in rows:
+		if flt(row.custom_kurs):
+			return flt(row.custom_kurs)
+	return 1
+
+
+def get_available_so_items(doc, temporary_receipt=None, currency=None):
 	"""Line Sales Order yang masih boleh dipakai TR ini."""
 	invoiced = set(
 		frappe.get_all(
@@ -293,6 +301,7 @@ def get_available_so_items(doc, temporary_receipt=None):
 		and not row.custom_purchase_invoice
 		and not row.custom_pv_no
 		and (not row.custom_ntr or row.custom_ntr == temporary_receipt)
+		and (not currency or so_item_currency(doc, row) == currency)
 	]
 
 
@@ -392,7 +401,7 @@ def sales_order_item_query(
 	txt = (txt or "").lower()
 
 	results = {}
-	for row in get_available_so_items(doc, filters.get("temporary_receipt")):
+	for row in get_available_so_items(doc, filters.get("temporary_receipt"), filters.get("currency")):
 		if row.item_code in exclude or row.item_code in results:
 			continue
 		description = strip_html(row.description or "").strip().replace("\n", " ")[:80]
@@ -404,13 +413,13 @@ def sales_order_item_query(
 
 
 @frappe.whitelist()
-def get_so_item(sales_order, item_code, temporary_receipt=None, exclude=None):
+def get_so_item(sales_order, item_code, temporary_receipt=None, exclude=None, currency=None):
 	"""Detail line Sales Order untuk item yang dipilih manual di grid TR."""
 	frappe.has_permission("Temporary Receipt", "write", throw=True)
 	doc = get_open_sales_order(sales_order)
 	exclude = set(frappe.parse_json(exclude) if isinstance(exclude, str) else (exclude or []))
 
-	for row in get_available_so_items(doc, temporary_receipt):
+	for row in get_available_so_items(doc, temporary_receipt, currency):
 		if row.item_code == item_code and row.name not in exclude:
 			return {
 				"so_detail": row.name,
@@ -422,9 +431,18 @@ def get_so_item(sales_order, item_code, temporary_receipt=None, exclude=None):
 
 
 @frappe.whitelist()
-def get_sales_order_data(sales_order, temporary_receipt=None):
+def get_sales_order_data(sales_order, temporary_receipt=None, so_details=None, currency=None):
 	frappe.has_permission("Temporary Receipt", "write", throw=True)
 	doc = get_open_sales_order(sales_order)
+
+	currency = currency or doc.custom_valas or doc.currency
+	rows = get_available_so_items(doc, temporary_receipt, currency)
+
+	# so_details: pilihan user di dialog "Create -> Temporary Receipt" dari form Sales Order
+	so_details = frappe.parse_json(so_details) if isinstance(so_details, str) else so_details
+	if so_details:
+		chosen = set(so_details)
+		rows = [row for row in rows if row.name in chosen]
 
 	items = [
 		{
@@ -433,13 +451,31 @@ def get_sales_order_data(sales_order, temporary_receipt=None):
 			"description": row.description,
 			"tr_cost": row.custom_cost,
 		}
-		for row in get_available_so_items(doc, temporary_receipt)
+		for row in rows
 	]
 
 	header = get_order_header(doc)
-	header["currency"] = doc.custom_valas or doc.currency
-	header["exchange_rate"] = doc.custom_kurs or 1
+	header["currency"] = currency
+	header["exchange_rate"] = get_tr_exchange_rate(doc, rows, currency)
 	return {"header": header, "items": items}
+
+
+@frappe.whitelist()
+def get_tr_candidates(sales_order):
+	"""Line Sales Order yang masih bisa jadi TR, untuk dialog pilih item di form Sales Order."""
+	frappe.has_permission("Temporary Receipt", "create", throw=True)
+	doc = get_open_sales_order(sales_order)
+
+	return [
+		{
+			"so_detail": row.name,
+			"item_code": row.item_code,
+			"description": strip_html(row.description or "").strip().replace("\n", " ")[:80],
+			"currency": so_item_currency(doc, row),
+			"cost": flt(row.custom_cost),
+		}
+		for row in get_available_so_items(doc)
+	]
 
 
 @frappe.whitelist()

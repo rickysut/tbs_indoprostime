@@ -1,2 +1,0 @@
-(()=>{(function(){"use strict";let t=frappe.ui.form.Control.prototype;if(t.__tbs_show_empty_read_only)return;let e=t.get_status;t.get_status=function(r){let s=e.call(this,r);return s!=="None"||!this.doctype||this.only_input||this.df&&this.df.get_status?s:frappe.perm.get_field_display_status(this.df,frappe.model.get_doc(this.doctype,this.docname),this.perm||this.frm&&this.frm.perm)==="None"?"None":"Read"},t.__tbs_show_empty_read_only=!0})();})();
-//# sourceMappingURL=show_empty_read_only.bundle.SG2SFPXF.js.map

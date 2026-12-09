@@ -32,6 +32,7 @@ app_include_js = [
 	"show_empty_read_only.bundle.js",
 	"gl_buttons.bundle.js",
 	"customer_invoice.bundle.js",
+	"so_item_picker.bundle.js",
 ]
 
 # include js in doctype views
@@ -161,7 +162,8 @@ doc_events = {
         "autoname": "tbs_indoprostime.overrides.warehouse.set_custom_name"
     },
     "Purchase Invoice": {
-        "validate": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.update_sales_order_costs",
+        "before_validate": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.set_payable_account_by_currency",
+        "validate": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.validate_sales_order_items",
         "on_submit": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_submit",
         "on_cancel": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_cancel",
     }

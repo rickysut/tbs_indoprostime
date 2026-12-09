@@ -19,3 +19,4 @@ tbs_indoprostime.patches.backfill_so_item_valas_kurs_jual
 tbs_indoprostime.patches.add_so_item_tax_flags
 tbs_indoprostime.patches.backfill_so_item_tax_flags
 tbs_indoprostime.patches.set_division_max_open_so
+tbs_indoprostime.patches.set_so_no_copy_flags

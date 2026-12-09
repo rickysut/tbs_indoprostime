@@ -87,16 +87,45 @@ frappe.ui.form.on("Sales Order", {
 			frm.remove_custom_button(__("Vendor Order"), __("Create"));
 			frm.remove_custom_button(__("Project"), __("Create"));
 			frm.remove_custom_button(__("Vendor Invoice"), __("Create"));
+			frm.remove_custom_button(__("Temporary Receipt"), __("Create"));
 
-			if (!frm.doc.custom_voided) {
+			// TR dan Vendor Invoice sama-sama ambil line SO, jadi syaratnya sama:
+			// SO draft, belum POST, belum VOID, dan masih punya baris yang belum
+			// dipakai TR / PV / Vendor Invoice. Ini padanan editable('ORDER')
+			// plus filter empty(ntr) and empty(vinvoice) di FoxPro.
+			//
+			// Draft Vendor Invoice belum mengisi custom_purchase_invoice, jadi
+			// sisanya dijaga server saat tombolnya ditekan.
+			const has_free_cost_rows = (frm.doc.items || []).some(
+				(row) => !row.custom_purchase_invoice && !row.custom_ntr && !row.custom_pv_no
+			);
+			const can_take_so_items =
+				frm.doc.docstatus === 0 &&
+				flt(frm.doc.total_qty) > 0 &&
+				!frm.doc.custom_voided &&
+				!frm.doc.custom_posted &&
+				has_free_cost_rows;
+
+			if (can_take_so_items) {
 				frm.add_custom_button(__("Vendor Invoice"), function () {
 					make_vendor_invoice(frm);
 				}, __("Create"));
 			}
 
-			if (flt(frm.doc.total_qty) > 0 && !frm.doc.custom_voided) {
+			// Sembunyikan kalau semua baris sudah punya Customer Invoice. Draft
+			// Customer Invoice belum mengisi custom_customer_invoice, jadi sisanya
+			// dijaga server saat tombolnya ditekan.
+			const has_uninvoiced = (frm.doc.items || []).some((row) => !row.custom_customer_invoice);
+
+			if (flt(frm.doc.total_qty) > 0 && !frm.doc.custom_voided && has_uninvoiced) {
 				frm.add_custom_button(__("Customer Invoice"), function () {
 					make_customer_invoice(frm);
+				}, __("Create"));
+			}
+
+			if (can_take_so_items) {
+				frm.add_custom_button(__("Temporary Receipt"), function () {
+					make_temporary_receipt(frm);
 				}, __("Create"));
 			}
 
@@ -435,11 +464,6 @@ frappe.ui.form.on("Sales Order", {
 			// });
 
 			apply_horizontal_group(frm, [
-				{ fieldname: "custom_to_trucking_no", width: 50 },
-				{ fieldname: "custom_to_trucking_no_2", width: 50, no_label: true }
-			]);
-
-			apply_horizontal_group(frm, [
 				{ fieldname: "custom_fcl_40_ft20_ft", width: 50 },
 				{ fieldname: "custom_fcl_40_ft20_ft_2", width: 50, no_label: true }
 			]);
@@ -737,51 +761,89 @@ function calculate_total_cost(frm, cdt, cdn) {
 	}
 }
 
+// Create -> Vendor Invoice, meniru tombol IPM di FoxPro (faeordentry tmbVinv):
+// user mencentang line SO yang mau ditagihkan ke vendor, satu IPM satu currency.
+// Baris yang sudah dipakai TR / PV / Vendor Invoice lain dibuang di server.
 function make_vendor_invoice(frm) {
-	frappe.model.with_doctype("Purchase Invoice", () => {
-		let pi = frappe.model.get_new_doc("Purchase Invoice");
-		pi.company = frm.doc.company;
-		pi.cost_center = frm.doc.cost_center;
-		pi.project = frm.doc.project;
-		pi.custom_branch = frm.doc.custom_branch;
-		pi.custom_division = frm.doc.custom_division;
-		pi.currency = frm.doc.custom_valas || "IDR";
-		pi.exchange_rate = frm.doc.custom_kurs || 1;
-
-		frm.doc.items.forEach((row) => {
-			let pi_item = frappe.model.add_child(pi, "Purchase Invoice Item", "items");
-			pi_item.item_code = row.item_code;
-			pi_item.item_name = row.item_name;
-			pi_item.description = row.description;
-			pi_item.qty = 1;
-			pi_item.rate = row.custom_cost;
-			pi_item.price_list_rate = row.custom_cost;
-			pi_item.amount = row.custom_cost;
-			pi_item.base_rate = row.custom_cost;
-			pi_item.base_amount = row.custom_cost;
-			pi_item.uom = row.uom;
-			pi_item.sales_order = frm.doc.name;
-			pi_item.custom_customer_order = frm.doc.name;
-			pi_item.custom_so_detail = row.name;
-			pi_item.custom_cost = row.custom_cost;
-			pi_item.custom_total_cost = row.custom_cost;
-			pi_item.custom_valas = row.custom_valas || frm.doc.custom_valas || "IDR";
-			pi_item.custom_kurs = flt(row.custom_kurs) || flt(frm.doc.custom_kurs) || 1;
-		});
-
-		frappe.set_route("Form", "Purchase Invoice", pi.name);
+	tbs_indoprostime.so_item_picker.pick_cost_items({
+		sales_order: frm.doc.name,
+		currency: frm.doc.custom_valas || frm.doc.currency,
+		method: "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.get_vendor_invoice_candidates",
+		title: __("Select Items for Vendor Invoice"),
+		empty_message: __("No detail cost available to be Vendor Invoice."),
+		on_pick(picked, currency) {
+			frappe.call({
+				method: "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.make_purchase_invoice",
+				args: {
+					source_name: frm.doc.name,
+					args: {
+						filtered_children: picked.map((row) => row.so_detail),
+						currency,
+					},
+				},
+				freeze: true,
+				callback({ message }) {
+					if (!message) return;
+					const doc = frappe.model.sync(message)[0];
+					frappe.set_route("Form", doc.doctype, doc.name);
+				},
+			});
+		},
 	});
 }
 
+// Create -> Temporary Receipt, meniru tombol TR. di FoxPro (faeordentry tmbTR).
+// Header dan itemnya diisi trigger sales_order di form TR.
+function make_temporary_receipt(frm) {
+	tbs_indoprostime.so_item_picker.pick_cost_items({
+		sales_order: frm.doc.name,
+		currency: frm.doc.custom_valas || frm.doc.currency,
+		method: "tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt.get_tr_candidates",
+		title: __("Select Items for Temporary Receipt"),
+		empty_message: __("No detail cost available to be TR."),
+		on_pick(picked, currency) {
+			frappe.new_doc("Temporary Receipt").then(() => {
+				cur_frm.__tr_so_details = picked.map((row) => row.so_detail);
+				cur_frm.__tr_currency = currency;
+				cur_frm.set_value("sales_order", frm.doc.name);
+			});
+		},
+	});
+}
+
+// Create -> Customer Invoice, meniru tombol Inv. di FoxPro (faeordentry TmbItem):
+// baris yang sudah diinvoice dibuang (padanan NOT posted), user memilih mode pajak
+// lalu mencentang baris, dan satu invoice tetap satu currency.
+//
+// Dialognya ada di bundle so_item_picker.js, dipakai bareng dengan
+// Get Items From -> Sales Order di form Sales Invoice.
 function make_customer_invoice(frm) {
-	// Penyusunan barisnya ada di bundle customer_invoice.js, dipakai bareng
-	// dengan Get Items From -> Customer Order di form Sales Invoice.
+	tbs_indoprostime.so_item_picker.pick_invoice_items({
+		sales_order: frm.doc.name,
+		currency: frm.doc.custom_valas || frm.doc.currency,
+		on_pick(picked, currency) {
+			build_customer_invoice(frm, new Set(picked.map((row) => row.so_detail)), currency);
+		},
+	});
+}
+
+// Penyusunan barisnya ada di bundle customer_invoice.js, dipakai bareng
+// dengan Get Items From -> Sales Order di form Sales Invoice.
+function build_customer_invoice(frm, picked_so_details, currency) {
+	const rows = (frm.doc.items || []).filter((row) => picked_so_details.has(row.name));
+	if (!rows.length) return;
+
 	tbs_indoprostime.customer_invoice
-		.get_income_accounts(frm.doc.company, frm.doc.items)
+		.get_income_accounts(frm.doc.company, rows)
 		.then((income_accounts) => {
 			frappe.model.with_doctype("Sales Invoice", () => {
 				const si = frappe.model.get_new_doc("Sales Invoice");
-				tbs_indoprostime.customer_invoice.apply_sales_order(si, frm.doc, income_accounts);
+				tbs_indoprostime.customer_invoice.set_header(si, frm.doc);
+				// Currency ikut baris terpilih, bukan header SO
+				si.currency = currency;
+				si.conversion_rate =
+					flt(rows[0].custom_kurs_jual) || flt(frm.doc.conversion_rate) || 1;
+				tbs_indoprostime.customer_invoice.add_items(si, frm.doc, rows, income_accounts);
 				frappe.set_route("Form", "Sales Invoice", si.name);
 			});
 		});
@@ -831,7 +893,6 @@ function lock_si_item_row(row) {
 	});
 }
 
-// Pastikan Delivered full width saat Division = SE (juga setelah pindah dari division lain)
 function fix_delivered_full(frm) {
 	const f = frm.get_field("custom_delivered");
 	const r = frm.get_field("custom_released");
@@ -878,9 +939,9 @@ function fix_delivered_full(frm) {
 
 // custom_goods_information
 // custom_marks__numbers
-// custom_ctnr__seal_no_note
+// custom_ctnr__seal_no
 function arrange_notes_fields(frm) {
-	const fieldnames = ["custom_goods_information", "custom_marks__numbers", "custom_ctnr__seal_no_note"];
+	const fieldnames = ["custom_goods_information", "custom_marks__numbers", "custom_ctnr__seal_no"];
 	const anchor = frm.get_field("custom_gr_wgt_12_2");
 	if (!anchor) return;
 

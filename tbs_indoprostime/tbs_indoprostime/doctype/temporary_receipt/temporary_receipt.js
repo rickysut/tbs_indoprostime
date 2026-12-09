@@ -19,6 +19,7 @@ frappe.ui.form.on("Temporary Receipt", {
 				filters: {
 					sales_order: frm.doc.sales_order,
 					temporary_receipt: frm.doc.name,
+					currency: frm.doc.currency,
 					exclude: (frm.doc.items || []).map((row) => row.item_code).filter(Boolean),
 				},
 			};
@@ -44,9 +45,21 @@ frappe.ui.form.on("Temporary Receipt", {
 		frm.refresh_field("items");
 		if (!frm.doc.sales_order) return;
 
+		// Dipasang oleh tombol Create -> Temporary Receipt di form Sales Order:
+		// hanya item yang dicentang user yang ditarik, dengan currency pilihannya.
+		const picked = frm.__tr_so_details;
+		const picked_currency = frm.__tr_currency;
+		delete frm.__tr_so_details;
+		delete frm.__tr_currency;
+
 		frappe.call({
 			method: "tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt.get_sales_order_data",
-			args: { sales_order: frm.doc.sales_order, temporary_receipt: frm.doc.name },
+			args: {
+				sales_order: frm.doc.sales_order,
+				temporary_receipt: frm.doc.name,
+				so_details: picked,
+				currency: picked_currency,
+			},
 			callback({ message }) {
 				if (!message) return;
 				// Kurs ikut Sales Order, jadi auto-fetch dimatikan selama header di-set
@@ -56,13 +69,27 @@ frappe.ui.form.on("Temporary Receipt", {
 				});
 				message.items.forEach((item) => frm.add_child("items", item));
 				frm.refresh_field("items");
+				calculate_totals(frm);
 			},
 		});
 	},
 
+	items_add: calculate_totals,
+	items_remove: calculate_totals,
+	items_delete: calculate_totals,
 	currency: set_exchange_rate,
 	transaction_date: set_exchange_rate,
 });
+
+// Totalnya dihitung ulang di server saat save (validate); ini supaya angkanya
+// sudah benar di layar sebelum disimpan.
+function calculate_totals(frm) {
+	if (frm.doc.docstatus !== 0) return;
+
+	const total_tr = (frm.doc.items || []).reduce((sum, row) => sum + flt(row.tr_cost), 0);
+	frm.set_value("total_tr", total_tr);
+	frm.set_value("balance", total_tr - flt(frm.doc.total_pv));
+}
 
 function set_exchange_rate(frm) {
 	if (frm.__skip_exchange_rate) return;
@@ -90,6 +117,10 @@ function set_exchange_rate(frm) {
 }
 
 frappe.ui.form.on("Temporary Receipt Item", {
+	tr_cost(frm) {
+		calculate_totals(frm);
+	},
+
 	item_code(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
 		if (!frm.doc.sales_order) return;
@@ -103,6 +134,7 @@ frappe.ui.form.on("Temporary Receipt Item", {
 				sales_order: frm.doc.sales_order,
 				item_code: row.item_code,
 				temporary_receipt: frm.doc.name,
+				currency: frm.doc.currency,
 				exclude: (frm.doc.items || [])
 					.filter((d) => d.name !== cdn)
 					.map((d) => d.so_detail)

@@ -8,3 +8,6 @@ __pycache__
 /foxpro/
 /img/
 /ImportData\ /
+
+# hasil bench build, bukan sumber
+tbs_indoprostime/public/dist/
