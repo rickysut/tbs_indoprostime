@@ -81,13 +81,41 @@ frappe.ui.form.on("Sales Order", {
 		}, 200);
 
 		setTimeout(() => {
+			// Tombol Create bawaan ERPNext yang tidak dipakai alur forwarding ini.
+			// Sales Order di app ini tidak mengirim barang dan tidak memproduksi,
+			// dan uang masuk lewat Payment Entry dari Customer Invoice, bukan uang
+			// muka dari order -- FoxPro pun tidak punya tombol PV dari SO.
 			frm.remove_custom_button(__("Pick List"), __("Create"));
 			frm.remove_custom_button(__("Material Request"), __("Create"));
 			frm.remove_custom_button(__("Request for Raw Materials"), __("Create"));
+			// Dua label: ERPNext memasangnya sebagai __("Purchase Order"), yang di
+			// site ini diterjemahkan jadi "Vendor Order". Dibuang lewat keduanya
+			// supaya tetap jalan kalau record Translation-nya hilang.
+			frm.remove_custom_button(__("Purchase Order"), __("Create"));
 			frm.remove_custom_button(__("Vendor Order"), __("Create"));
 			frm.remove_custom_button(__("Project"), __("Create"));
+			frm.remove_custom_button(__("Delivery Note"), __("Create"));
+			frm.remove_custom_button(__("Work Order"), __("Create"));
+			frm.remove_custom_button(__("Payment Request"), __("Create"));
+			frm.remove_custom_button(__("Payment"), __("Create"));
 			frm.remove_custom_button(__("Vendor Invoice"), __("Create"));
 			frm.remove_custom_button(__("Temporary Receipt"), __("Create"));
+
+			// Tombol Sales Invoice bawaan ERPNext harus dibuang, bukan sekadar
+			// ditimpa. Doctype Sales Invoice di site ini diterjemahkan jadi
+			// "Customer Invoice", jadi label tombol bawaan itu sama persis dengan
+			// label tombol kita. frappe.ui.Page.add_inner_button menolak menambah
+			// tombol kedua dengan label yang sama (page.js: is_in_group_button_dropdown),
+			// sehingga yang menang adalah yang dipasang duluan -- yaitu ERPNext,
+			// karena refresh-nya sinkron sementara blok ini jalan setelah 1200 ms.
+			//
+			// Akibatnya di Sales Order yang sudah POST dengan per_billed < 100,
+			// klik "Customer Invoice" menjalankan make_sales_invoice() bawaan:
+			// semua baris ditarik tanpa picker, tanpa mode pajak, tanpa filter valas.
+			// Di draft tidak kelihatan karena tombol bawaan itu hanya ada saat
+			// docstatus 1 (erpnext/selling/doctype/sales_order/sales_order.js:693).
+			frm.remove_custom_button(__("Sales Invoice"), __("Create"));
+			frm.remove_custom_button(__("Customer Invoice"), __("Create"));
 
 			// TR dan Vendor Invoice sama-sama ambil line SO, jadi syaratnya sama:
 			// SO draft, belum POST, belum VOID, dan masih punya baris yang belum
@@ -674,6 +702,21 @@ function set_item_query(frm) {
 
 		if (frm.doc.custom_division) {
 			filters["custom_division"] = frm.doc.custom_division;
+		}
+
+		// Item yang sudah dipakai baris lain dibuang dari pilihan. Di FoxPro kunci
+		// baris SO adalah order + itemcode -- update_detail memetakan dokumen hilir
+		// balik ke barisnya lewat `seek lineitem.order + lineitem.itemcode` -- jadi
+		// satu order memang tidak mengenal item code ganda.
+		//
+		// Item milik baris ini sendiri tetap ikut, kalau tidak nilainya sendiri
+		// tidak akan ketemu waktu link-nya dibuka ulang.
+		const used = (frm.doc.items || [])
+			.filter((other) => other.item_code && other.name !== (row && row.name))
+			.map((other) => other.item_code);
+
+		if (used.length) {
+			filters["name"] = ["not in", [...new Set(used)]];
 		}
 
 		return {
