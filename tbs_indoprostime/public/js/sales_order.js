@@ -1396,9 +1396,9 @@ function setup_void_button(frm) {
 		return;
 	}
 
-	frm.add_custom_button(__("VOID"), () => {
+	frm.add_custom_button(__("Void"), () => {
 		frappe.confirm(
-			__("VOID this Sales Order? It cannot be un-voided, only duplicated."),
+			__("Void this Sales Order? It cannot be un-voided, only duplicated."),
 			() => {
 				frappe.call({
 					method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.void_sales_order",
@@ -1487,12 +1487,12 @@ function relabel_cancel_as_unpost(frm) {
 	const btn = frm.page.btn_secondary;
 	if (!btn || !btn.is(":visible")) return;
 
-	frm.page.set_secondary_action(__("UNPOST"), () => show_unpost_dialog(frm));
+	frm.page.set_secondary_action(__("Unpost"), () => show_unpost_dialog(frm));
 }
 
 function show_unpost_dialog(frm) {
 	const dialog = new frappe.ui.Dialog({
-		title: __("UNPOST Sales Order"),
+		title: __("Unpost Sales Order"),
 		fields: [
 			{
 				fieldname: "reason",
@@ -1501,7 +1501,7 @@ function show_unpost_dialog(frm) {
 				reqd: 1,
 			},
 		],
-		primary_action_label: __("UNPOST"),
+		primary_action_label: __("Unpost"),
 		primary_action({ reason }) {
 			frappe.call({
 				method: "tbs_indoprostime.tbs_indoprostime.overrides.sales_order.unpost_sales_order",

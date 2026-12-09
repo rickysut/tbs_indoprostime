@@ -587,10 +587,10 @@ class CustomSalesOrder(SalesOrder):
 		if self.docstatus != 0:
 			frappe.throw(
 				_("Only a draft Sales Order can be voided."),
-				title=_("VOID Rejected"),
+				title=_("Void Rejected"),
 			)
 		if self.custom_voided:
-			frappe.throw(_("This Sales Order is already voided."), title=_("VOID Rejected"))
+			frappe.throw(_("This Sales Order is already voided."), title=_("Void Rejected"))
 
 		# idx -> which document holds the row
 		blocked = {}
@@ -614,12 +614,12 @@ class CustomSalesOrder(SalesOrder):
 
 		if blocked:
 			frappe.throw(
-				_("Can't VOID: Invoice/PV/IP exists. {0}").format(
+				_("Can't Void: Invoice/PV/IP exists. {0}").format(
 					"; ".join(
 						_("row {0}: {1}").format(idx, blocked[idx]) for idx in sorted(blocked)
 					)
 				),
-				title=_("VOID Rejected"),
+				title=_("Void Rejected"),
 			)
 
 	def void(self):
@@ -638,7 +638,7 @@ class CustomSalesOrder(SalesOrder):
 		if self.docstatus != 1:
 			frappe.throw(
 				_("Only a posted Sales Order can be unposted."),
-				title=_("UNPOST Rejected"),
+				title=_("Unpost Rejected"),
 			)
 		self.check_permission("cancel")
 
@@ -657,7 +657,7 @@ class CustomSalesOrder(SalesOrder):
 
 		reason = (reason or "").strip()
 		if not reason:
-			frappe.throw(_("A reason is required to UNPOST."), title=_("UNPOST Rejected"))
+			frappe.throw(_("A reason is required to Unpost."), title=_("Unpost Rejected"))
 
 		self.db_set({"docstatus": 0, "custom_posted": None}, update_modified=False)
 		self.reset_children_docstatus()
@@ -717,7 +717,7 @@ class CustomSalesOrder(SalesOrder):
 		custom_voided and docstatus; the rest are checked here.
 		"""
 		if self.custom_voided:
-			frappe.throw(_("Cannot POST: this SO has been voided."), title=_("POST Rejected"))
+			frappe.throw(_("Cannot Post: this SO has been voided."), title=_("Post Rejected"))
 
 		def rows_label(rows):
 			return ", ".join(str(r.idx) for r in rows)
@@ -726,10 +726,10 @@ class CustomSalesOrder(SalesOrder):
 		rows = [d for d in self.items if flt(d.amount) and not d.custom_customer_invoice]
 		if rows:
 			frappe.throw(
-				_("Cannot POST: selling amount not yet invoiced to the customer (row {0}).").format(
+				_("Cannot Post: selling amount not yet invoiced to the customer (row {0}).").format(
 					rows_label(rows)
 				),
-				title=_("POST Rejected"),
+				title=_("Post Rejected"),
 			)
 
 		# 4. every row carrying a cost must be on a Vendor Invoice, TR or PV
@@ -742,30 +742,30 @@ class CustomSalesOrder(SalesOrder):
 		if rows:
 			frappe.throw(
 				_(
-					"Cannot POST: cost not yet on a Vendor Invoice, TR or PV (row {0})."
+					"Cannot Post: cost not yet on a Vendor Invoice, TR or PV (row {0})."
 				).format(rows_label(rows)),
-				title=_("POST Rejected"),
+				title=_("Post Rejected"),
 			)
 
 		# 5. rows that already have a TR but no PV yet
 		rows = [d for d in self.items if flt(d.custom_cost) and d.custom_ntr and not d.custom_pv_no]
 		if rows:
 			frappe.throw(
-				_("Cannot POST: cost has a TR but no PV yet (row {0}).").format(
+				_("Cannot Post: cost has a TR but no PV yet (row {0}).").format(
 					rows_label(rows)
 				),
-				title=_("POST Rejected"),
+				title=_("Post Rejected"),
 			)
 
 		# 6. the order must not run at a loss
 		revenue, cogs = self.get_order_profit()
 		if revenue - cogs < 0:
 			frappe.throw(
-				_("Cannot POST: this order is at a loss. Revenue {0} vs cost {1}. Check the Job Sheet first.").format(
+				_("Cannot Post: this order is at a loss. Revenue {0} vs cost {1}. Check the Job Sheet first.").format(
 					frappe.format_value(revenue, {"fieldtype": "Currency"}),
 					frappe.format_value(cogs, {"fieldtype": "Currency"}),
 				),
-				title=_("POST Rejected"),
+				title=_("Post Rejected"),
 			)
 
 	def get_order_profit(self):
@@ -794,7 +794,7 @@ class CustomSalesOrder(SalesOrder):
 		transisi docstatus 0 -> 2.
 		"""
 		frappe.throw(
-			_("A Sales Order cannot be cancelled. Use UNPOST to bring it back to draft."),
+			_("A Sales Order cannot be cancelled. Use Unpost to bring it back to draft."),
 			title=_("Cancel Not Allowed"),
 		)
 
@@ -806,7 +806,7 @@ class CustomSalesOrder(SalesOrder):
 		(REST API, bench console).
 		"""
 		frappe.throw(
-			_("A Sales Order cannot be deleted. VOID it instead so the number keeps a record."),
+			_("A Sales Order cannot be deleted. Void it instead so the number keeps a record."),
 			title=_("Delete Not Allowed"),
 		)
 
