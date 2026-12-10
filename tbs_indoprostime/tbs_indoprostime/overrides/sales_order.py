@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import flt, cint
 from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
 
+from tbs_indoprostime.utils.accounting import get_asset_cost_items
 from tbs_indoprostime.utils.audit_log import log_audit
 
 
@@ -772,9 +773,14 @@ class CustomSalesOrder(SalesOrder):
 		"""Order revenue and cost in company currency (IDR).
 
 		FoxPro equivalent: amount * arate and cost * rate per line.
+
+		Baris yang akun biayanya bertipe Aset (container deposit) dibuang, sama
+		seperti filter `left(glcogs,1) # '1'` di P/L Report FoxPro.
 		"""
-		revenue = sum(flt(d.amount) * (flt(d.custom_kurs_jual) or 1) for d in self.items)
-		cogs = sum(flt(d.custom_total_cost) * (flt(d.custom_kurs) or 1) for d in self.items)
+		deposit_items = get_asset_cost_items([d.item_code for d in self.items], self.company)
+		rows = [d for d in self.items if d.item_code not in deposit_items]
+		revenue = sum(flt(d.amount) * (flt(d.custom_kurs_jual) or 1) for d in rows)
+		cogs = sum(flt(d.custom_total_cost) * (flt(d.custom_kurs) or 1) for d in rows)
 		return revenue, cogs
 
 	def on_submit(self):

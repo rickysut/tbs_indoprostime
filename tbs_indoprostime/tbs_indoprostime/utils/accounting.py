@@ -76,3 +76,30 @@ def gl_pair(doc, debit_account, credit_account, amount, posting_date=None, cost_
 
 def reverse_gl_entries(doc):
 	make_reverse_gl_entries(voucher_type=doc.doctype, voucher_no=doc.name)
+
+
+def get_asset_cost_items(item_codes, company):
+	"""Item yang akun biayanya bertipe Aset, bukan beban.
+
+	Padanan `left(glcogs,1) == '1'` di FoxPro: baris container deposit dibuang dari
+	perhitungan laba rugi karena uangnya akan kembali, jadi bukan biaya.
+	Akun biaya per baris diambil dari Item Default, sama seperti
+	get_item_expense_account() di Payment Voucher.
+	"""
+	item_codes = sorted({d for d in (item_codes or []) if d})
+	if not item_codes or not company:
+		return set()
+
+	rows = frappe.db.sql(
+		"""
+		SELECT idf.parent
+		FROM `tabItem Default` idf
+		INNER JOIN `tabAccount` acc ON acc.name = idf.expense_account
+		WHERE idf.parenttype = 'Item'
+			AND idf.parent IN %(item_codes)s
+			AND idf.company = %(company)s
+			AND acc.root_type = 'Asset'
+		""",
+		{"item_codes": item_codes, "company": company},
+	)
+	return {d[0] for d in rows}
