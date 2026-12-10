@@ -15,3 +15,16 @@ This applies to all code changes, reviews, debugging, migrations, and operationa
 5. **Jangan Jalankan `bench` Sendiri** — Jangan pernah menjalankan `bench build`, `bench restart`,
    `bench migrate`, `clear-cache`, atau perintah bench lain yang mengubah state. Cukup tulis
    perintahnya, user yang menjalankan.
+6. **Jangan Menghapus Apa Pun Tanpa Konfirmasi** — Tidak boleh menghapus berkas, record,
+   DocType, tabel, branch, atau commit tanpa izin eksplisit lebih dulu. Termasuk **hapus
+   tidak langsung**: kalau sebuah perintah bisa menghapus sesuatu sebagai efek samping,
+   sebutkan risikonya sebelum menyuruh user menjalankannya. Contoh nyata: `bench migrate`
+   menjalankan `remove_orphan_doctypes()`, yang menghapus record DocType mana pun yang
+   `get_controller()`-nya melempar ImportError — satu impor salah pernah membuat DocType
+   Temporary Receipt dan Payment Voucher terhapus.
+7. **Verifikasi Impor, Bukan Cuma Syntax** — `python3 -m py_compile` tidak me-resolve impor,
+   jadi lolosnya tidak membuktikan apa-apa. Setiap impor internal baru harus dicek berkas
+   tujuannya benar-benar ada. Perhatikan app ini punya `utils/` dan `overrides/` di dua
+   level: `tbs_indoprostime.utils.*` (audit_log, print_log) dan
+   `tbs_indoprostime.tbs_indoprostime.utils.*` (accounting, clearing, purchase_invoice,
+   sales_tax).
