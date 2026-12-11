@@ -1,0 +1,88 @@
+<style>
+	.print-format { padding: 5mm; font-size: 6.5pt !important; }
+	.print-format table { width: 100%; border-collapse: collapse; }
+	/* table-layout fixed + lebar persen: dengan 20 kolom, tabel yang melar
+	   melebihi lebar kertas akan dipotong wkhtmltopdf, bukan dikecilkan */
+	.print-format .items { table-layout: fixed; }
+	.print-format .items th, .print-format .items td {
+		border: 1px solid #b8b8b8; padding: 2px 3px; vertical-align: middle;
+		overflow-wrap: anywhere; word-wrap: break-word;
+	}
+	.print-format .items th { background: #f0f0f0; text-align: center; }
+	.print-format .meta td { border: none; padding: 1px 0; font-size: 8pt; }
+	.print-format .total td { font-weight: bold; background: #f0f0f0; }
+	.print-format .num { text-align: right; }
+</style>
+
+<h3 class="text-center" style="margin: 0 0 4mm">{%= __(report.report_name) %}</h3>
+
+<table class="meta" style="margin-bottom: 3mm">
+	<tr>
+		<td style="width: 12%"><b>{%= __("Period") %}</b></td>
+		<td style="width: 38%">: {%= frappe.datetime.str_to_user(filters.from_date) %} &ndash; {%= frappe.datetime.str_to_user(filters.to_date) %}</td>
+		<td style="width: 12%"><b>{%= __("Customer") %}</b></td>
+		<td>: {%= filters.customer || __("All") %}</td>
+	</tr>
+	<tr>
+		<td><b>{%= __("Division") %}</b></td>
+		<td>: {%= filters.division || __("All") %}</td>
+		<td><b>{%= __("Data Selected") %}</b></td>
+		<td>: {%= filters.status || __("All") %}</td>
+	</tr>
+	<tr>
+		<td><b>{%= __("Branch") %}</b></td>
+		<td>: {%= filters.branch || __("All") %}</td>
+		<td><b>{%= __("Group By") %}</b></td>
+		<td>: {%= filters.group_by || __("Customer Order") %}</td>
+	</tr>
+</table>
+
+<table class="items">
+	<thead>
+		{%
+			/* lebar kolom dibagi menurut lebar di report, sisanya 3% untuk nomor */
+			var total_width = 0;
+			for (var c = 0; c < columns.length; c++) {
+				if (columns[c].name && columns[c]._id !== "_check") { total_width += columns[c].width || 100; }
+			}
+		%}
+		<tr>
+			<th style="width: 3%">#</th>
+			{% for (var c = 0; c < columns.length; c++) { var col = columns[c]; %}
+			{% if (col.name && col._id !== "_check") { %}
+			<th style="width: {%= (97 * (col.width || 100) / total_width).toFixed(2) %}%">{%= __(col.name) %}</th>
+			{% } %}
+			{% } %}
+		</tr>
+	</thead>
+	<tbody>
+		{% if (!data.length) { %}
+		<tr><td colspan="{%= columns.length + 1 %}" class="text-center">{%= __("No records found") %}</td></tr>
+		{% } %}
+		{% for (var i = 0; i < data.length; i++) { var row = data[i]; %}
+		<tr {% if (row.is_total_row) { %}class="total"{% } %}>
+			<td>{%= row.is_total_row ? "" : i + 1 %}</td>
+			{% for (var c = 0; c < columns.length; c++) {
+				var col = columns[c];
+				if (!col.name || col._id === "_check") { continue; }
+				var value = col.fieldname ? row[col.fieldname] : row[col.id];
+				var numeric = frappe.model.is_numeric_field(col.fieldtype);
+				var shown;
+				if (row.is_total_row && c === 0) {
+					shown = __("Total");
+				} else if (value === undefined || value === null || value === "") {
+					shown = "";
+				} else if (col.format) {
+					shown = col.format(value, row, col, row);
+				} else if (col.docfield) {
+					shown = frappe.format(value, col.docfield, {}, row);
+				} else {
+					shown = value;
+				}
+			%}
+			<td {% if (numeric) { %}class="num"{% } %}>{%= shown %}</td>
+			{% } %}
+		</tr>
+		{% } %}
+	</tbody>
+</table>

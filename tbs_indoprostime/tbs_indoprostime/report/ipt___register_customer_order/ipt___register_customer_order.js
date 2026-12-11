@@ -49,6 +49,16 @@ frappe.query_reports["IPT - Register Customer Order"] = {
 		},
 	],
 
+	onload(report) {
+		// Menu Export bawaan membuang kepala surat dan garis tabelnya.
+		report.page.add_inner_button(__("Export Excel"), () => {
+			open_url_post(frappe.request.url, {
+				cmd: "tbs_indoprostime.tbs_indoprostime.report.ipt___register_customer_order.ipt___register_customer_order.export_xlsx",
+				filters: report.get_filter_values(true),
+			});
+		});
+	},
+
 	formatter(value, row, column, data, default_formatter) {
 		value = default_formatter(value, row, column, data);
 

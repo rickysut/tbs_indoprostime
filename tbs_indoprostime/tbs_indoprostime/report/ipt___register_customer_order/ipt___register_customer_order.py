@@ -13,9 +13,10 @@ amount * kurs jual dan custom_total_cost * kurs beli, per baris.
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cstr, flt, format_date
 
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import get_asset_cost_items
+from tbs_indoprostime.tbs_indoprostime.utils.xlsx_report import HEADER_FILL, XlsxSheet
 
 INVOICE_STATUS_NOT = "Not Invoiced"
 INVOICE_STATUS_PARTLY = "Partly Invoiced"
@@ -201,3 +202,85 @@ def _get_columns():
 		{"label": _("Invoice Status"), "fieldname": "invoice_status", "fieldtype": "Data", "width": 110},
 		{"label": _("Customer Invoice"), "fieldname": "customer_invoice", "fieldtype": "Data", "width": 160},
 	]
+
+
+@frappe.whitelist()
+def export_xlsx(filters=None):
+	"""Export Excel dengan kepala surat dan tabel bergaris.
+
+	Menu Export bawaan membuang kepala surat dan garisnya. Dipanggil tombol
+	Export Excel di ipt___register_customer_order.js.
+	"""
+	from frappe.desk.utils import provide_binary_file
+
+	filters = frappe._dict(frappe.parse_json(filters) or {})
+	frappe.has_permission("Sales Order", "read", throw=True)
+	frappe.permissions.can_export("Sales Order", raise_exception=True)
+
+	orders = _get_orders(filters)
+	data = _build_rows(orders, _get_item_totals(orders), filters)
+	name = " ".join(
+		part
+		for part in [
+			"Register Customer Order",
+			filters.division,
+			filters.branch,
+			filters.from_date,
+			filters.to_date,
+		]
+		if part
+	)
+	provide_binary_file(name, "xlsx", _build_workbook(filters, _get_columns(), data))
+
+
+NUMERIC_FIELDTYPES = ("Currency", "Float", "Int")
+
+
+def _build_workbook(filters, columns, data):
+	# lebar kolom report dalam pixel; satuan Excel kira-kira satu karakter per 7 pixel
+	sheet = XlsxSheet(
+		"Register Customer Order", [max(9, int(col["width"] / 7)) for col in columns]
+	)
+
+	sheet.heading(_("Register Customer Order"))
+	sheet.meta(_("Period"), f"{format_date(filters.from_date)} - {format_date(filters.to_date)}")
+	sheet.meta(_("Division"), filters.division or _("All"))
+	sheet.meta(_("Branch"), filters.branch or _("All"))
+	sheet.meta(_("Customer"), filters.customer or _("All"))
+	sheet.meta(_("Status"), filters.status or _("All"))
+	sheet.meta(_("Invoice Status"), filters.invoice_status or _("All"))
+	sheet.blank()
+	sheet.header([col["label"] for col in columns])
+
+	totals = {}
+	for row in data:
+		sheet.row([_cell_value(row, col) for col in columns])
+		for col in columns:
+			if col["fieldtype"] in NUMERIC_FIELDTYPES:
+				totals[col["fieldname"]] = totals.get(col["fieldname"], 0) + flt(row.get(col["fieldname"]))
+
+	if data:
+		first_number = next(
+			(idx for idx, col in enumerate(columns, start=1) if col["fieldtype"] in NUMERIC_FIELDTYPES),
+			1,
+		)
+		row = [totals.get(col["fieldname"], "") for col in columns]
+		row[0] = _("Total")
+		for idx in range(1, first_number - 1):
+			row[idx] = ""
+		sheet.row(
+			row, fill=HEADER_FILL, bold=True, merge=(1, max(1, first_number - 1)), align="right"
+		)
+
+	return sheet.content()
+
+
+def _cell_value(row, col):
+	value = row.get(col["fieldname"])
+	if value is None or value == "":
+		return ""
+	if col["fieldtype"] == "Date":
+		return format_date(value)
+	if col["fieldtype"] in NUMERIC_FIELDTYPES:
+		return flt(value)
+	return cstr(value)

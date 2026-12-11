@@ -1,0 +1,130 @@
+<style>
+	.print-format { padding: 6mm; font-size: 8.5pt !important; }
+	.print-format table { width: 100%; border-collapse: collapse; }
+	.print-format .items th, .print-format .items td {
+		border: 1px solid #b8b8b8; padding: 3px 5px; vertical-align: middle;
+	}
+	.print-format .items th { background: #f0f0f0; }
+	.print-format .meta td { border: none; padding: 1px 0; }
+	.print-format .so-head td { background: #f7f7f7; font-weight: bold; }
+	.print-format .subtotal td, .print-format .grand td { font-weight: bold; }
+	.print-format .grand td { border-top: 2px solid #777; }
+	.print-format .num { text-align: right; white-space: nowrap; }
+</style>
+
+<h3 class="text-center" style="margin: 0 0 4mm">
+	{%= frappe.utils.escape_html(filters.title || __("Monthly Report")) %}
+</h3>
+
+<table class="meta" style="margin-bottom: 3mm">
+	<tr>
+		<td style="width: 12%"><b>{%= __("Customer") %}</b></td>
+		<td style="width: 48%">: {%= filters.customer %}{% if (data.length && data[0].customer_name) { %} &ndash; {%= data[0].customer_name %}{% } %}</td>
+		<td style="width: 10%"><b>{%= __("Ref No") %}</b></td>
+		<td>: {%= frappe.utils.escape_html(filters.ref_no || "") %}</td>
+	</tr>
+	<tr>
+		<td><b>{%= __("Period") %}</b></td>
+		<td>: {%= frappe.datetime.str_to_user(filters.from_date) %} &ndash; {%= frappe.datetime.str_to_user(filters.to_date) %}</td>
+		<td><b>{%= __("Rate") %}</b></td>
+		<td>: {% if (flt(filters.rate) > 0) { %}{%= format_number(filters.rate) %}{% } else { %}{%= __("rate on each row") %}{% } %}</td>
+	</tr>
+	<tr>
+		<td><b>{%= __("Division") %}</b></td>
+		<td>: {%= filters.division || "" %}</td>
+		<td><b>{%= __("Branch") %}</b></td>
+		<td>: {%= filters.branch || __("All") %}</td>
+	</tr>
+	<tr>
+		<td><b>{%= __("Data Selected") %}</b></td>
+		<td>: {%= filters.status || __("All") %}</td>
+		<td></td>
+		<td></td>
+	</tr>
+</table>
+
+{%
+	/* Baris total bawaan datatable ikut di data; dibuang karena subtotal dan
+	   grand total dihitung sendiri di bawah, per Customer Order. */
+	var rows = [];
+	for (var r = 0; r < data.length; r++) {
+		if (data[r].sales_order) { rows.push(data[r]); }
+	}
+	var grand_amount = 0, grand_cost = 0;
+%}
+
+<table class="items">
+	<thead>
+		<tr>
+			<th style="width: 10%">{%= __("Item") %}</th>
+			<th style="width: 26%">{%= __("Description") %}</th>
+			<th style="width: 6%">{%= __("Valas") %}</th>
+			<th class="num" style="width: 12%">{%= __("Amount") %}</th>
+			<th class="num" style="width: 12%">{%= __("Cost") %}</th>
+			<th class="num" style="width: 12%">{%= __("Amount (IDR)") %}</th>
+			<th class="num" style="width: 11%">{%= __("Cost (IDR)") %}</th>
+			<th class="num" style="width: 11%">{%= __("Profit (IDR)") %}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{%
+		var i = 0;
+		while (i < rows.length) {
+			var order = rows[i].sales_order;
+			var group = [];
+			while (i < rows.length && rows[i].sales_order === order) { group.push(rows[i]); i++; }
+			var head = group[0];
+			var sub_amount = 0, sub_cost = 0;
+		%}
+		<tr class="so-head">
+			<td colspan="8">
+				{%= order %} &nbsp;&middot;&nbsp; {%= frappe.datetime.str_to_user(head.transaction_date) %}
+				{% if (head.job_no) { %} &nbsp;&middot;&nbsp; {%= __("Job No") %}: {%= head.job_no %}{% } %}
+				{% if (head.master_no) { %} &nbsp;&middot;&nbsp; {%= __("MBL") %}: {%= head.master_no %}{% } %}
+				{% if (head.house_no) { %} &nbsp;&middot;&nbsp; {%= __("HBL") %}: {%= head.house_no %}{% } %}
+				{% if (head.origin || head.destination) { %} &nbsp;&middot;&nbsp; {%= head.origin || "" %} &rarr; {%= head.destination || "" %}{% } %}
+			</td>
+		</tr>
+		{%
+		for (var j = 0; j < group.length; j++) {
+			var row = group[j];
+			sub_amount += flt(row.amount_idr);
+			sub_cost += flt(row.cost_idr);
+		%}
+		<tr>
+			<td>{%= row.item_code || "" %}</td>
+			<td>{%= row.item_name || "" %}</td>
+			<td>{%= row.valas || "" %}</td>
+			<td class="num">{%= format_currency(row.amount, row.valas) %}</td>
+			<td class="num">{%= format_currency(row.cost, row.valas) %}</td>
+			<td class="num">{%= format_currency(row.amount_idr) %}</td>
+			<td class="num">{%= format_currency(row.cost_idr) %}</td>
+			<td class="num">{%= format_currency(row.profit_idr) %}</td>
+		</tr>
+		{% } %}
+		<tr class="subtotal">
+			<td colspan="5" class="num">{%= __("Subtotal") %} {%= order %}</td>
+			<td class="num">{%= format_currency(sub_amount) %}</td>
+			<td class="num">{%= format_currency(sub_cost) %}</td>
+			<td class="num">{%= format_currency(sub_amount - sub_cost) %}</td>
+		</tr>
+		{%
+			grand_amount += sub_amount;
+			grand_cost += sub_cost;
+		}
+		%}
+		{% if (!rows.length) { %}
+		<tr><td colspan="8" class="text-center">{%= __("No records found") %}</td></tr>
+		{% } %}
+	</tbody>
+	{% if (rows.length) { %}
+	<tfoot>
+		<tr class="grand">
+			<td colspan="5" class="num">{%= __("Grand Total") %}</td>
+			<td class="num">{%= format_currency(grand_amount) %}</td>
+			<td class="num">{%= format_currency(grand_cost) %}</td>
+			<td class="num">{%= format_currency(grand_amount - grand_cost) %}</td>
+		</tr>
+	</tfoot>
+	{% } %}
+</table>
