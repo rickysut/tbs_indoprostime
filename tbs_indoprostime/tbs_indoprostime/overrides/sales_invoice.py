@@ -30,7 +30,14 @@ class CustomSalesInvoice(SalesInvoice):
 		Padanan flag `posted` di line SO FoxPro: baris yang sudah diinvoice tidak
 		muncul lagi di tombol Inv. Di ERPNext `custom_customer_invoice` baru terisi
 		saat submit, jadi dua draft bisa mengaku memakai baris yang sama.
+
+		Credit Note dikecualikan: make_sales_return menyalin so_detail dari
+		invoice asalnya (sales_and_purchase_return.py:548-550), jadi tanpa
+		pengecualian ini setiap retur pasti bentrok dengan invoice aslinya.
 		"""
+		if self.is_return:
+			return
+
 		seen = {}
 		for item in self.items:
 			if not item.so_detail:
@@ -105,11 +112,11 @@ class CustomSalesInvoice(SalesInvoice):
 	def on_submit(self):
 		super().on_submit()
 		self._update_so_item_links()
-		self._log_invoice_audit("INV")
+		self._log_invoice_audit("CN" if self.is_return else "INV")
 
 	def on_cancel(self):
 		self._clear_so_item_links()
-		self._log_invoice_audit("CANCEL-INV")
+		self._log_invoice_audit("CANCEL-CN" if self.is_return else "CANCEL-INV")
 		super().on_cancel()
 
 	def _update_so_item_links(self):
@@ -121,7 +128,13 @@ class CustomSalesInvoice(SalesInvoice):
 		Sisi AP sudah begitu lewat update_sales_order_costs; tanpa ini sisi AR
 		asimetris dan revenue di SalesOrder.get_order_profit() memakai nilai
 		lama kalau rate di invoice diubah, sehingga cek rugi saat POST salah.
+
+		Credit Note tidak menulis apa pun: qty dan amount-nya negatif, dan
+		stamp custom_customer_invoice harus tetap menunjuk invoice aslinya.
 		"""
+		if self.is_return:
+			return
+
 		so_cache = {}
 		for item in self.items:
 			if not item.so_detail:
@@ -187,7 +200,8 @@ class CustomSalesInvoice(SalesInvoice):
 		"""Catat INV / CANCEL-INV di Sales Order-nya.
 
 		INV adalah padanan FoxPro ai_log TYPES = 'INV', notes 'Invoice : <no>'
-		(faiordentry.scx). CANCEL-INV tidak ada di FoxPro, tapi perlu di sini:
+		(faiordentry.scx). CN dipakai untuk Credit Note supaya baris retur tidak
+		terbaca sebagai invoice. CANCEL-INV tidak ada di FoxPro, tapi perlu di sini:
 		_clear_so_item_links() melepas custom_customer_invoice dengan
 		update_modified=False sehingga tidak tercatat di Version.
 
@@ -218,7 +232,13 @@ class CustomSalesInvoice(SalesInvoice):
 		sebagai nilai terkini -- begitu stamp lepas, kolom rate di grid Sales
 		Order terbuka lagi (lock_si_item_row) sehingga user bisa mengubahnya,
 		dan invoice berikutnya akan menimpanya lagi.
+
+		Credit Note tidak pernah memasang stamp (_update_so_item_links), jadi
+		tidak boleh melepasnya: stamp itu milik invoice aslinya.
 		"""
+		if self.is_return:
+			return
+
 		for item in self.items:
 			if not item.so_detail:
 				continue
