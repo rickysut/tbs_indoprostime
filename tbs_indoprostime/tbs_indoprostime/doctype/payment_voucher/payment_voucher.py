@@ -2,12 +2,14 @@ import frappe
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.utils import flt, fmt_money, today
+from frappe.utils import flt, fmt_money, formatdate, getdate, today
 
+from tbs_indoprostime.utils.audit_log import log_audit
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import set_so_item
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
+	get_default_expense_account,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -102,6 +104,13 @@ class PaymentVoucher(AccountsController):
 					row.idx, row.temporary_receipt
 				)
 			)
+		# Uang mukanya harus sudah keluar sebelum dipertanggungjawabkan
+		if getdate(self.transaction_date) < getdate(tr.paid_date):
+			frappe.throw(
+				_("Row {0}: PV date should be later than the payment date of TR {1} ({2})").format(
+					row.idx, row.temporary_receipt, formatdate(tr.paid_date)
+				)
+			)
 
 		tr_item = frappe.db.get_value(
 			"Temporary Receipt Item",
@@ -134,8 +143,20 @@ class PaymentVoucher(AccountsController):
 		make_gl_entries(self.build_gl_entries())
 
 	def before_cancel(self):
+		"""TR yang sudah ditutup mengunci PV-nya, kecuali PV ini sendiri penutupnya.
+
+		close_tr() menutup TR begitu saldonya nol, jadi tanpa pengecualian ini
+		setiap PV pelunas akan mengunci dirinya sendiri.
+		"""
 		for name in {row.temporary_receipt for row in self.items}:
-			if frappe.db.get_value("Temporary Receipt", name, "posted_date", for_update=True):
+			tr = frappe.db.get_value(
+				"Temporary Receipt",
+				name,
+				["posted_date", "closed_by_pv"],
+				as_dict=True,
+				for_update=True,
+			)
+			if tr.posted_date and tr.closed_by_pv != self.name:
 				frappe.throw(_("Cannot void PV: TR {0} has been posted").format(name))
 
 	def on_cancel(self):
@@ -181,13 +202,27 @@ class PaymentVoucher(AccountsController):
 		for row in self.items:
 			update_tr_item(row.tr_detail)
 		for name in {row.temporary_receipt for row in self.items}:
-			update_tr_totals(name)
+			update_tr_totals(name, self.name)
 
 
 def get_item_expense_account(item_code, company):
-	return frappe.db.get_value(
+	"""Akun biaya per baris, padanan sodtl.glcogs di FoxPro.
+
+	FoxPro mundur ke _glcogs (akun biaya default) kalau glcogs barisnya kosong,
+	jadi urutannya: Item Default -> Item Group -> default perusahaan.
+	"""
+	account = frappe.db.get_value(
 		"Item Default", {"parent": item_code, "company": company}, "expense_account"
 	)
+	if not account:
+		item_group = frappe.db.get_value("Item", item_code, "item_group")
+		if item_group:
+			account = frappe.db.get_value(
+				"Item Default",
+				{"parent": item_group, "parenttype": "Item Group", "company": company},
+				"expense_account",
+			)
+	return account or get_default_expense_account(company)
 
 
 def get_sales_order_cost_centers(names):
@@ -215,17 +250,20 @@ def update_tr_item(tr_detail):
 		"Payment Voucher Item",
 		filters={"tr_detail": tr_detail, "docstatus": 1},
 		fields=["parent", "cost"],
-		order_by="modified desc",
 	)
 	total = sum(flt(d.cost) for d in payments)
-	pv_no = payments[0].parent if payments else None
-	pv = (
-		frappe.db.get_value(
-			"Payment Voucher", pv_no, ["transaction_date", "exchange_rate"], as_dict=True
-		)
-		if pv_no
-		else None
-	)
+	# Untuk item yang dicicil beberapa PV, yang dicap adalah PV paling akhir
+	# menurut tanggalnya -- bukan yang kebetulan terakhir disentuh
+	pv = None
+	if payments:
+		pv = frappe.get_all(
+			"Payment Voucher",
+			filters={"name": ("in", [d.parent for d in payments])},
+			fields=["name", "transaction_date", "exchange_rate"],
+			order_by="transaction_date desc, creation desc",
+			limit=1,
+		)[0]
+	pv_no = pv.name if pv else None
 
 	frappe.db.set_value(
 		"Temporary Receipt Item",
@@ -247,25 +285,69 @@ def update_tr_item(tr_detail):
 		set_so_item(tr_item.so_detail, cost, {"custom_pv_no": pv_no, "custom_kurs": flt(kurs)})
 
 
-def update_tr_totals(name):
+def update_tr_totals(name, pv=None):
 	rows = frappe.get_all(
 		"Temporary Receipt Item", filters={"parent": name}, fields=["tr_cost", "pv_cost"]
 	)
-	total_pv = sum(flt(d.pv_cost) for d in rows)
-	balance = sum(flt(d.tr_cost) for d in rows) - total_pv
+	# Dibulatkan dulu: sisa pecahan sekecil apa pun membuat `not balance` salah
+	# dan TR yang sebenarnya lunas tidak pernah tertutup
+	precision = frappe.get_precision("Temporary Receipt", "balance")
+	total_pv = flt(sum(flt(d.pv_cost) for d in rows), precision)
+	balance = flt(sum(flt(d.tr_cost) for d in rows) - total_pv, precision)
 	frappe.db.set_value("Temporary Receipt", name, {"total_pv": total_pv, "balance": balance})
 
 	if total_pv and not balance:
-		close_tr(name)
+		close_tr(name, pv)
+	elif pv:
+		reopen_tr(name, pv)
 
 
-def close_tr(name):
-	"""TR yang seluruh biayanya sudah dipertanggungjawabkan PV langsung ditutup."""
+def close_tr(name, pv=None):
+	"""TR yang seluruh biayanya sudah dipertanggungjawabkan PV langsung ditutup.
+
+	Tanggal tutupnya mengikuti tanggal PV penutupnya, supaya jurnal closing TR
+	jatuh di periode yang sama dengan PV-nya -- bukan di hari penginputan.
+	"""
 	tr = frappe.get_doc("Temporary Receipt", name)
 	if tr.docstatus != 1 or tr.posted_date or tr.cancel_date or not tr.paid_date:
 		return
-	tr.posted_date = today()
+	tr.posted_date = (
+		frappe.db.get_value("Payment Voucher", pv, "transaction_date") if pv else today()
+	)
+	tr.closed_by_pv = pv
 	tr.save()
+	if pv:
+		log_audit(
+			"Temporary Receipt",
+			name,
+			"POST",
+			f"PV : {pv}",
+			link_doctype="Payment Voucher",
+			link_name=pv,
+		)
+
+
+def reopen_tr(name, pv):
+	"""Kebalikan close_tr: PV penutupnya dibatalkan, TR dibuka lagi.
+
+	Penutupannya aksi sistem, jadi pembukaannya juga -- tidak meminta hak
+	UN-POST seperti tombol manual di form TR.
+	"""
+	tr = frappe.get_doc("Temporary Receipt", name)
+	if tr.docstatus != 1 or not tr.posted_date or tr.closed_by_pv != pv:
+		return
+	tr.posted_date = None
+	tr.closed_by_pv = None
+	tr.flags.system_reversal = True
+	tr.save()
+	log_audit(
+		"Temporary Receipt",
+		name,
+		"UN-POST",
+		f"PV : {pv} cancelled",
+		link_doctype="Payment Voucher",
+		link_name=pv,
+	)
 
 
 @frappe.whitelist()
@@ -277,12 +359,13 @@ def get_gl_preview(name):
 
 
 @frappe.whitelist()
-def get_tr_items(staff, currency):
+def get_tr_items(staff, currency, company):
 	frappe.has_permission("Payment Voucher", "write", throw=True)
 	receipts = frappe.get_list(
 		"Temporary Receipt",
 		filters={
 			"docstatus": 1,
+			"company": company,
 			"staff": staff,
 			"currency": currency,
 			"paid_date": ["is", "set"],
@@ -308,7 +391,6 @@ def get_tr_items(staff, currency):
 	if not rows:
 		return []
 
-	company = frappe.db.get_value("Temporary Receipt", receipts[0].name, "company")
 	cost_centers = get_sales_order_cost_centers(list(sales_orders.values()))
 	default_cost_center = get_default_cost_center(company)
 

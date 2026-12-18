@@ -20,3 +20,4 @@ tbs_indoprostime.patches.add_so_item_tax_flags
 tbs_indoprostime.patches.backfill_so_item_tax_flags
 tbs_indoprostime.patches.set_division_max_open_so
 tbs_indoprostime.patches.set_so_no_copy_flags
+tbs_indoprostime.patches.create_tr_roles

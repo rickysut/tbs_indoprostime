@@ -2,7 +2,7 @@
  "actions": [],
  "allow_import": 1,
  "autoname": "naming_series:",
- "creation": "2026-12-01 16:09:40.812715",
+ "creation": "2026-12-16 06:36:37.342427",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -45,12 +45,16 @@
   "payment_tab",
   "section_status",
   "paid_date",
+  "closing_no",
+  "closed_by_pv",
   "column_break_6",
   "cancel_date",
+  "gl_state",
   "column_break_7",
   "posted_date",
-  "amended_from",
-  "gl_state"
+  "column_break_printed",
+  "printed_date",
+  "amended_from"
  ],
  "fields": [
   {
@@ -317,6 +321,37 @@
    "read_only": 1
   },
   {
+   "fieldname": "column_break_printed",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "printed_date",
+   "fieldtype": "Date",
+   "label": "Printed Date",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "closing_no",
+   "fieldtype": "Data",
+   "label": "Closing No",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "closed_by_pv",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Closed by PV",
+   "no_copy": 1,
+   "options": "Payment Voucher",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -357,7 +392,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-02 22:33:03.045133",
+ "modified": "2026-12-16 18:07:40.927145",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Temporary Receipt",
@@ -383,6 +418,31 @@
  "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": [],
+ "states": [
+  {
+   "color": "Red",
+   "title": "Draft"
+  },
+  {
+   "color": "Orange",
+   "title": "Unpaid"
+  },
+  {
+   "color": "Blue",
+   "title": "Paid"
+  },
+  {
+   "color": "Green",
+   "title": "Posted"
+  },
+  {
+   "color": "Gray",
+   "title": "Cancelled"
+  },
+  {
+   "color": "Red",
+   "title": "Void"
+  }
+ ],
  "track_changes": 1
 }

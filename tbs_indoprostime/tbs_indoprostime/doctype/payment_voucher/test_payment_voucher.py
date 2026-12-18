@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt, nowdate
+from frappe.utils import add_days, flt, nowdate
 
 from tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher import get_tr_items
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import (
@@ -51,7 +51,25 @@ class TestPaymentVoucher(FrappeTestCase):
 		cls.divisions = frappe.get_all(
 			"Division", filters={"division_code": ["is", "set"]}, pluck="name", limit=2
 		)
-		cls.branch = frappe.get_all("Branch", pluck="name", limit=1)[0]
+		# Division.max_open_so caps open SO per division+branch; the fixtures here
+		# create more than that, so lift the cap for the run and put it back after.
+		cls._max_open_so = {
+			d: frappe.db.get_value("Division", d, "max_open_so") for d in cls.divisions
+		}
+		for d in cls.divisions:
+			frappe.db.set_value("Division", d, "max_open_so", 0, update_modified=False)
+		# A dedicated branch: the live branches are already at their ceiling.
+		cls.branch = "_Test Branch PV"
+		if not frappe.db.exists("Branch", cls.branch):
+			frappe.get_doc({"doctype": "Branch", "branch": cls.branch}).insert(
+				ignore_permissions=True
+			)
+
+	@classmethod
+	def tearDownClass(cls):
+		for division, limit in cls._max_open_so.items():
+			frappe.db.set_value("Division", division, "max_open_so", limit, update_modified=False)
+		super().tearDownClass()
 
 	# ---------- helpers ----------
 
@@ -80,8 +98,14 @@ class TestPaymentVoucher(FrappeTestCase):
 				],
 			}
 		).insert()
-		# Biaya diisi langsung supaya tidak bergantung pada alur harga Sales Order
-		frappe.db.set_value("Sales Order Item", so.items[0].name, "custom_cost", cost)
+		# Biaya diisi langsung supaya tidak bergantung pada alur harga Sales Order.
+		# custom_kurs_jual ikut diisi: check_cost_limit membandingkan biaya dan nilai
+		# jual dalam Rupiah, jadi kedua sisi harus pakai kurs yang sama.
+		frappe.db.set_value(
+			"Sales Order Item",
+			so.items[0].name,
+			{"custom_cost": cost, "custom_kurs_jual": kurs},
+		)
 		return so
 
 	def make_paid_tr(self, sales_order, kurs=1, valas=None):
@@ -133,38 +157,59 @@ class TestPaymentVoucher(FrappeTestCase):
 		so = self.make_sales_order(self.divisions[0], 500000)
 		tr = self.make_paid_tr(so)
 
-		rows = get_tr_items(self.staff, self.currency)
+		rows = get_tr_items(self.staff, self.currency, self.company)
 		rows = [d for d in rows if d["temporary_receipt"] == tr.name]
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(flt(rows[0]["cost"]), 500000.0)
 
 	def test_one_pv_per_tr_item(self):
-		"""PV kedua atas item TR yang sama ditolak, seperti FoxPro."""
+		"""PV kedua atas item TR yang sudah lunas ditolak.
+
+		Berbeda dari FoxPro, app ini mengizinkan cicilan PV selama totalnya
+		tidak melebihi biaya TR. Karena PV pertama di sini melunasi seluruhnya,
+		TR-nya ikut ditutup dan PV kedua tertolak di guard status TR.
+		"""
 		so = self.make_sales_order(self.divisions[0], 400000)
 		tr = self.make_paid_tr(so)
-		rows = [d for d in get_tr_items(self.staff, self.currency) if d["temporary_receipt"] == tr.name]
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
 
 		self.make_pv(rows).insert().submit()
 
 		with self.assertRaises(frappe.ValidationError) as caught:
 			self.make_pv(rows).insert()
-		self.assertIn("already in PV", str(caught.exception))
+		self.assertIn("must be paid and not cancelled or posted", str(caught.exception))
 
 	def test_get_tr_items_hides_item_with_pv(self):
 		"""Item yang sudah ber-PV tidak ditawarkan lagi."""
 		so = self.make_sales_order(self.divisions[0], 300000)
 		tr = self.make_paid_tr(so)
-		rows = [d for d in get_tr_items(self.staff, self.currency) if d["temporary_receipt"] == tr.name]
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
 
 		self.make_pv(rows).insert().submit()
 
-		left = [d for d in get_tr_items(self.staff, self.currency) if d["temporary_receipt"] == tr.name]
+		left = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
 		self.assertEqual(left, [])
 
 	def test_division_follows_tr(self):
 		so = self.make_sales_order(self.divisions[0], 250000)
 		tr = self.make_paid_tr(so)
-		rows = [d for d in get_tr_items(self.staff, self.currency) if d["temporary_receipt"] == tr.name]
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
 
 		pv = self.make_pv(rows).insert()
 		self.assertEqual(pv.division, self.divisions[0])
@@ -175,7 +220,7 @@ class TestPaymentVoucher(FrappeTestCase):
 
 		trs = [self.make_paid_tr(self.make_sales_order(d, 100000)) for d in self.divisions[:2]]
 		names = {tr.name for tr in trs}
-		rows = [d for d in get_tr_items(self.staff, self.currency) if d["temporary_receipt"] in names]
+		rows = [d for d in get_tr_items(self.staff, self.currency, self.company) if d["temporary_receipt"] in names]
 		self.assertEqual(len(rows), 2)
 
 		with self.assertRaises(frappe.ValidationError) as caught:
@@ -199,7 +244,7 @@ class TestPaymentVoucher(FrappeTestCase):
 			flt(frappe.db.get_value("Sales Order Item", so_detail, "custom_kurs")), 15000.0
 		)
 
-		rows = [d for d in get_tr_items(self.staff, valas) if d["temporary_receipt"] == tr.name]
+		rows = [d for d in get_tr_items(self.staff, valas, self.company) if d["temporary_receipt"] == tr.name]
 		pv = self.make_pv(rows, kurs=16000, valas=valas).insert()
 		pv.submit()
 		self.assertEqual(
@@ -211,3 +256,69 @@ class TestPaymentVoucher(FrappeTestCase):
 		self.assertEqual(
 			flt(frappe.db.get_value("Sales Order Item", so_detail, "custom_kurs")), 15000.0
 		)
+
+	def test_full_pv_closes_tr_and_can_still_be_cancelled(self):
+		"""PV pelunas menutup TR, dan pembatalannya membuka TR itu lagi.
+
+		close_tr() mengisi posted_date begitu saldo TR nol; tanpa jejak
+		closed_by_pv, before_cancel akan menganggap TR itu di-post orang lain
+		dan PV-nya terkunci selamanya.
+		"""
+		so = self.make_sales_order(self.divisions[0], 250000)
+		tr = self.make_paid_tr(so)
+
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		pv = self.make_pv(rows).insert()
+		pv.submit()
+
+		tr.reload()
+		self.assertEqual(tr.status, "Posted")
+		self.assertEqual(tr.closed_by_pv, pv.name)
+		self.assertEqual(flt(tr.balance), 0.0)
+
+		pv.cancel()
+
+		tr.reload()
+		self.assertEqual(tr.status, "Paid")
+		self.assertIsNone(tr.posted_date)
+		self.assertFalse(tr.closed_by_pv)
+		self.assertEqual(flt(tr.total_pv), 0.0)
+
+	def test_pv_date_cannot_precede_tr_payment(self):
+		"""PV tidak boleh bertanggal sebelum uang mukanya keluar."""
+		so = self.make_sales_order(self.divisions[0], 150000)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+
+		pv = self.make_pv(rows)
+		pv.transaction_date = add_days(nowdate(), -1)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			pv.insert()
+		self.assertIn("PV date should be later than the payment date", str(caught.exception))
+
+	def test_tr_closed_on_pv_date(self):
+		"""Tanggal tutup TR mengikuti tanggal PV, bukan hari penginputan."""
+		so = self.make_sales_order(self.divisions[0], 175000)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+
+		pv_date = add_days(nowdate(), 2)
+		pv = self.make_pv(rows)
+		pv.transaction_date = pv_date
+		pv.insert()
+		pv.submit()
+
+		tr.reload()
+		self.assertEqual(str(tr.posted_date), pv_date)

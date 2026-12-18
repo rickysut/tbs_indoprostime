@@ -2,8 +2,10 @@ import frappe
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.utils import cint, flt, now, strip_html, today
+from frappe.model.naming import make_autoname
+from frappe.utils import cint, flt, formatdate, getdate, now, strip_html, today
 
+from tbs_indoprostime.utils.audit_log import log_audit
 from tbs_indoprostime.tbs_indoprostime.doctype.console_entry.console_entry import (
 	get_project_and_cost_center_by_division,
 )
@@ -21,6 +23,28 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 )
 
 
+# Padanan hak menu FoxPro (main.prg menyimpannya terbalik: _pass[n] = .T. berarti
+# TIDAK punya akses, menu 99 = superuser yang lolos semua cek).
+ROLE_EDIT_OTHERS = "TR Supervisor"  # hak 10: boleh mengubah TR milik operator lain
+ROLE_REVERSAL = "TR Reversal Manager"  # hak 12: UN-PAY, UN-CANCEL, UN-POST
+ROLE_VOID = "TR Void Manager"  # hak 1: VOID
+
+
+def authorize(role, reason):
+	"""Padanan Form/authorize_ex.scx: butuh hak dan Note yang wajib diisi.
+
+	FoxPro meminta orang kedua mengetik userid + password; di sini cukup role
+	pada user yang sedang login, alasannya tetap wajib dan ikut dicatat.
+	Administrator = menu 99, lolos cek role tapi alasannya tetap harus diisi.
+	"""
+	if not reason or not str(reason).strip():
+		frappe.throw(_("Fill in the reason to authorize this action"))
+	if frappe.session.user == "Administrator":
+		return
+	if role not in frappe.get_roles():
+		frappe.throw(_("You don't have access to AUTHORIZE this procedure: role {0}").format(role))
+
+
 class TemporaryReceipt(AccountsController):
 	"""Uang muka operasional per Sales Order.
 
@@ -28,6 +52,7 @@ class TemporaryReceipt(AccountsController):
 	"""
 
 	def validate(self):
+		self.check_operator()
 		validate_exchange_rate(self, "exchange_rate")
 		self.cost_center = self.cost_center or get_default_cost_center(self.company)
 		validate_account(self, self.gl_cash, _("GL Cash"))
@@ -37,6 +62,14 @@ class TemporaryReceipt(AccountsController):
 		self.total_pv = 0
 		self.balance = self.total_tr
 		self.status = "Draft"
+
+	def check_operator(self):
+		"""FoxPro check_editable: TR orang lain hanya boleh diubah pemegang hak 10."""
+		if self.is_new() or self.owner == frappe.session.user:
+			return
+		if frappe.session.user == "Administrator" or ROLE_EDIT_OTHERS in frappe.get_roles():
+			return
+		frappe.throw(_("You are not {0}").format(self.owner))
 
 	def validate_items(self):
 		sales_order = get_open_sales_order(self.sales_order) if self.sales_order else None
@@ -79,11 +112,37 @@ class TemporaryReceipt(AccountsController):
 			# Satu TR satu currency, seperti filter valas di FoxPro (tmbTR / trentry)
 			if so_item_currency(sales_order, so_item) != self.currency:
 				frappe.throw(_("Row {0}: Item currency is not {1}").format(row.idx, self.currency))
+			self.check_cost_limit(row, so_item)
 			row.item_code = so_item.item_code
 			row.description = so_item.description
 			row.previous_cost = previous_costs.get(row.so_detail, so_item.custom_cost)
 
+	def check_cost_limit(self, row, so_item):
+		"""TR Cost tidak boleh melebihi nilai jual baris SO-nya.
+
+		Dibandingkan dalam Rupiah, karena sisi biaya dan sisi jual baris SO bisa
+		beda valas: biaya pakai custom_valas/custom_kurs, jual pakai amount
+		dengan custom_kurs_jual. Guard ini menangkap salah satuan -- angka
+		rupiah diketik ke TR yang bervalas asing.
+		"""
+		limit = flt(so_item.amount) * (flt(so_item.custom_kurs_jual) or 1)
+		if not limit:
+			return
+
+		cost = flt(row.tr_cost) * (flt(self.exchange_rate) or 1)
+		if cost > limit:
+			frappe.throw(
+				_("Row {0}: TR Cost {1} is above the Sales Order line value {2}").format(
+					row.idx,
+					frappe.format_value(cost, {"fieldtype": "Currency"}),
+					frappe.format_value(limit, {"fieldtype": "Currency"}),
+				)
+			)
+
 	def on_update(self):
+		# FoxPro mencatat ADD di cmdadd dan EDIT di cmdedit; di sini keduanya
+		# lewat Save, dibedakan oleh in_insert.
+		log_audit("Temporary Receipt", self.name, "ADD" if self.flags.in_insert else "EDIT")
 		old = self.get_doc_before_save()
 		if old:
 			current = {row.so_detail for row in self.items}
@@ -101,10 +160,22 @@ class TemporaryReceipt(AccountsController):
 			frappe.throw(_("A cancelled TR cannot be posted"))
 		if flt(self.total_pv) and (self.cancel_date or not self.paid_date):
 			frappe.throw(_("TR already has a Payment Voucher"))
+		if self.posted_date and self.paid_date and getdate(self.posted_date) < getdate(self.paid_date):
+			frappe.throw(
+				_("Post date should be later than Payment date ({0})").format(
+					formatdate(self.paid_date)
+				)
+			)
 		if self.posted_date and not flt(self.total_pv):
 			frappe.throw(
 				_("TR cannot be posted without a Payment Voucher. Use Cancel Date to return the full amount")
 			)
+
+		self.check_reversal()
+
+		# TR yang dibuka lagi tidak lagi "ditutup PV", dari mana pun pembukaannya
+		if not self.posted_date:
+			self.closed_by_pv = None
 
 		if self.posted_date:
 			self.status = "Posted"
@@ -112,6 +183,43 @@ class TemporaryReceipt(AccountsController):
 			self.status = "Cancelled"
 		else:
 			self.status = "Paid" if self.paid_date else "Unpaid"
+
+	def check_reversal(self):
+		"""FoxPro cmdpaid/cmdCancel/cmdpost: pembatalan status butuh hak 12.
+
+		Tanggalnya juga tidak boleh sudah lewat -- FoxPro hanya mengizinkan
+		UN-PAY/UN-CANCEL selama tanggal yang mau dibatalkan belum terlampaui.
+		UN-POST tidak punya batas tanggal, hanya otorisasi -- kecuali kalau TR
+		dibuka kembali oleh sistem karena PV penutupnya dibatalkan.
+		"""
+		old = self.get_doc_before_save()
+		if not old:
+			return
+
+		reason = self.flags.authorize_reason
+
+		if old.paid_date and not self.paid_date:
+			if getdate(old.paid_date) < getdate():
+				frappe.throw(
+					_("Can't un-pay TR: date should be later than ({0})").format(
+						formatdate(getdate())
+					)
+				)
+			authorize(ROLE_REVERSAL, reason)
+
+		if old.cancel_date and not self.cancel_date:
+			if getdate(old.cancel_date) < getdate():
+				frappe.throw(
+					_("Can't un-cancel TR: date should be later than ({0})").format(
+						formatdate(getdate())
+					)
+				)
+			authorize(ROLE_REVERSAL, reason)
+
+		if old.posted_date and not self.posted_date and not self.flags.system_reversal:
+			# system_reversal: TR ini ditutup otomatis oleh PV (close_tr), lalu PV-nya
+			# dibatalkan. Penutupannya aksi sistem, jadi pembukaannya juga.
+			authorize(ROLE_REVERSAL, reason)
 
 	def on_update_after_submit(self):
 		self.sync_gl_entries()
@@ -128,6 +236,10 @@ class TemporaryReceipt(AccountsController):
 	def before_cancel(self):
 		if self.paid_date:
 			frappe.throw(_("Cannot void TR: it has been paid"))
+		if not self.flags.authorize_reason:
+			frappe.throw(_("Void the TR with the VOID button, so the reason is recorded"))
+		authorize(ROLE_VOID, self.flags.authorize_reason)
+		self.printed_date = None
 		self.status = "Void"
 
 	def on_cancel(self):
@@ -241,7 +353,9 @@ def check_so_item(so_detail, sales_order, tr_name, idx):
 			"parent",
 			"item_code",
 			"description",
+			"amount",
 			"custom_cost",
+			"custom_kurs_jual",
 			"custom_valas",
 			"custom_purchase_invoice",
 			"custom_ntr",
@@ -328,8 +442,6 @@ def sales_order_query(
 		"custom_posted": ["is", "not set"],
 		"custom_voided": ["is", "not set"],
 	}
-	if filters.get("division"):
-		so_filters["custom_division"] = filters["division"]
 	if txt:
 		so_filters["name"] = ["like", f"%{txt}%"]
 
@@ -497,16 +609,109 @@ STATUS_ACTIONS = {
 	"unpost": ("posted_date", False),
 }
 
+REVERSAL_ACTIONS = ("unpay", "uncancel", "unpost")
+# FoxPro mencatat CANCEL lewat fLogs_add; PAY dan POST tidak dicatat sama sekali.
+LOGGED_ACTIONS = REVERSAL_ACTIONS + ("cancel",)
+
 
 @frappe.whitelist()
-def set_status_date(name, action):
-	"""Isi atau kosongkan tanggal status dari tombol di form, seperti ftr_paid/ftr_post di FoxPro."""
+def set_status_date(name, action, reason=None):
+	"""Isi atau kosongkan tanggal status dari tombol di form, seperti ftr_paid/ftr_post di FoxPro.
+
+	reason wajib untuk aksi pembatalan (unpay/uncancel/unpost), sama seperti Note
+	di Authorize_ex, dan ikut tercatat di Activity Log.
+	"""
 	if action not in STATUS_ACTIONS:
 		frappe.throw(_("Unknown action {0}").format(action))
 
 	field, is_set = STATUS_ACTIONS[action]
 	doc = frappe.get_doc("Temporary Receipt", name)
 	doc.check_permission("submit")
+	doc.flags.authorize_reason = reason
 	doc.set(field, today() if is_set else None)
 	doc.save()
+	if action in LOGGED_ACTIONS:
+		log_audit("Temporary Receipt", name, action.upper().replace("UN", "UN-"), reason)
+	return doc.status
+
+
+@frappe.whitelist()
+def mark_printed(name):
+	"""FoxPro cmdprint: cetak ulang hanya untuk pemegang hak 12.
+
+	Tanggal cetak diisi dengan db_set supaya dokumen yang sudah submit tidak
+	ikut tervalidasi ulang, jadi aksinya dicatat ke Activity Log.
+	"""
+	doc = frappe.get_doc("Temporary Receipt", name)
+	doc.check_permission("print")
+
+	if doc.printed_date and frappe.session.user != "Administrator":
+		if ROLE_REVERSAL not in frappe.get_roles():
+			frappe.throw(_("Can't Print: TR has been printed. Contact your manager!"))
+
+	if not doc.printed_date:
+		doc.db_set("printed_date", today(), update_modified=False)
+	log_audit("Temporary Receipt", name, "PRINT")
+	return doc.printed_date or today()
+
+
+@frappe.whitelist()
+def post_temporary_receipts(names, reason=None):
+	"""POST beberapa TR sekaligus dengan satu nomor closing.
+
+	Padanan tr_post.scx FoxPro, tanpa dokumen closing tersendiri: nomornya
+	dicap ke tiap TR lewat closing_no. Jurnalnya tetap per TR (voucher-nya
+	memang TR itu sendiri), isinya sama dengan satu jurnal gabungan.
+	"""
+	if isinstance(names, str):
+		names = frappe.parse_json(names)
+	if not names:
+		frappe.throw(_("Select the TR to post"))
+
+	closing_no = make_autoname("TRC-.YYYY.-")
+	posted = []
+	for name in names:
+		doc = frappe.get_doc("Temporary Receipt", name)
+		doc.check_permission("submit")
+		if doc.posted_date:
+			frappe.throw(_("TR {0} has been posted in closing {1}").format(name, doc.closing_no))
+		doc.flags.authorize_reason = reason
+		doc.closing_no = closing_no
+		doc.posted_date = today()
+		doc.save()
+		log_audit("Temporary Receipt", name, "POST", closing_no)
+		posted.append(name)
+
+	return {"closing_no": closing_no, "posted": posted}
+
+
+@frappe.whitelist()
+def unpost_temporary_receipts(closing_no, reason):
+	"""UN-POST satu closing utuh; hak 12 dicek per TR lewat check_reversal."""
+	names = frappe.get_all(
+		"Temporary Receipt", filters={"closing_no": closing_no, "docstatus": 1}, pluck="name"
+	)
+	if not names:
+		frappe.throw(_("No posted TR found for closing {0}").format(closing_no))
+
+	for name in names:
+		doc = frappe.get_doc("Temporary Receipt", name)
+		doc.check_permission("submit")
+		doc.flags.authorize_reason = reason
+		doc.posted_date = None
+		doc.closing_no = None
+		doc.save()
+		log_audit("Temporary Receipt", name, "UN-POST", reason)
+
+	return names
+
+
+@frappe.whitelist()
+def void_temporary_receipt(name, reason):
+	"""FoxPro cmdvoid: butuh hak 1 dan alasan, lalu melepas baris SO lewat on_cancel."""
+	doc = frappe.get_doc("Temporary Receipt", name)
+	doc.check_permission("cancel")
+	doc.flags.authorize_reason = reason
+	doc.cancel()
+	log_audit("Temporary Receipt", name, "VOID", reason)
 	return doc.status

@@ -1,18 +1,16 @@
 // Nilainya diturunkan dari TR. Sama dengan read_only di payment_voucher_item.json,
 // dipasang ulang di sini supaya tetap terkunci walau DocType di site belum ter-sync.
-// User hanya boleh mengubah cost, description dan cost center.
-const DERIVED_ITEM_FIELDS = [
-	"temporary_receipt",
-	"sales_order",
-	"item_code",
-	"job_no",
-	"expense_account",
-];
+// User hanya boleh mengubah cost, description, cost center dan expense account --
+// akun biayanya diisi otomatis, tapi tetap bisa dikoreksi kalau default-nya kosong.
+const DERIVED_ITEM_FIELDS = ["temporary_receipt", "sales_order", "item_code", "job_no"];
 
 frappe.ui.form.on("Payment Voucher", {
 	setup(frm) {
 		frm.set_query("cost_center", "items", () => ({
 			filters: { is_group: 0, company: frm.doc.company },
+		}));
+		frm.set_query("expense_account", "items", () => ({
+			filters: { is_group: 0, company: frm.doc.company, root_type: "Expense" },
 		}));
 	},
 
@@ -92,13 +90,13 @@ function lock_derived_item_fields(frm) {
 }
 
 function pick_tr_items(frm) {
-	if (!frm.doc.staff || !frm.doc.currency) {
-		frappe.msgprint(__("Select Staff and Currency first"));
+	if (!frm.doc.company || !frm.doc.staff || !frm.doc.currency) {
+		frappe.msgprint(__("Select Company, Staff and Currency first"));
 		return;
 	}
 	frappe.call({
 		method: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.get_tr_items",
-		args: { staff: frm.doc.staff, currency: frm.doc.currency },
+		args: { staff: frm.doc.staff, currency: frm.doc.currency, company: frm.doc.company },
 		callback({ message }) {
 			const taken = (frm.doc.items || []).map((row) => row.tr_detail);
 			const rows = (message || []).filter((row) => !taken.includes(row.tr_detail));
