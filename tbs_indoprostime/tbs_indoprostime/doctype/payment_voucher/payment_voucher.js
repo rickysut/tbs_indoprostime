@@ -32,6 +32,9 @@ frappe.ui.form.on("Payment Voucher", {
 			date_field: "transaction_date",
 		});
 
+		hide_menu_items(frm);
+		setup_print(frm);
+
 		if (frm.doc.docstatus !== 0) return;
 
 		frm.add_custom_button(__("Get TR Items"), () => pick_tr_items(frm));
@@ -40,6 +43,40 @@ frappe.ui.form.on("Payment Voucher", {
 	currency: set_exchange_rate,
 	transaction_date: set_exchange_rate,
 });
+
+// Menu bawaan yang tidak dipakai di PV. Print/PDF dibuang supaya guard cetak
+// tidak bisa ditembus lewat menu; cetak hanya lewat tombol Print.
+const HIDDEN_MENU_ITEMS = ["Print", "PDF", "Email", "Jump to field", "Remind Me"];
+
+function hide_menu_items(frm) {
+	// Menu dibangun ulang tiap toolbar refresh, jadi dibuang lagi setiap kali
+	setTimeout(() => {
+		const labels = HIDDEN_MENU_ITEMS.map((label) => __(label));
+		frm.page.menu
+			?.find(".menu-item-label")
+			.filter((i, el) => labels.includes($(el).text().trim()))
+			.closest("li")
+			.remove();
+	}, 0);
+}
+
+// cmdprint FoxPro: PV yang sudah POST hanya boleh dicetak manager
+function setup_print(frm) {
+	frm.toolbar?.print_icon?.addClass("hide");
+
+	if (frm.is_new()) return;
+
+	frm.add_custom_button(__("Print"), () => {
+		frappe.call({
+			method: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.validate_print",
+			args: { name: frm.doc.name },
+			freeze: true,
+			callback() {
+				frm.print_doc();
+			},
+		});
+	});
+}
 
 function set_exchange_rate(frm) {
 	if (!frm.doc.company || !frm.doc.currency) return;

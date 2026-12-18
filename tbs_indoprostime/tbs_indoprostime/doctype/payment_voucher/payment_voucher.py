@@ -16,10 +16,21 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 )
 
 
+# Padanan hak menu FoxPro pventry.scx: cmdedit memakai hak 7 (ubah PV operator
+# lain), cmdprint dan cmdPost memakai hak manager. Di sini keduanya jadi Role.
+ROLE_MANAGER = "PV Manager"
+
+
+def has_manager_right():
+	"""Sama dengan pola TR: hanya Role penanda, System Manager tidak otomatis."""
+	return frappe.session.user == "Administrator" or ROLE_MANAGER in frappe.get_roles()
+
+
 class PaymentVoucher(AccountsController):
 	"""Pertanggungjawaban Temporary Receipt. Biaya dibebankan, uang muka berkurang."""
 
 	def validate(self):
+		self.check_operator()
 		if not self.items:
 			frappe.throw(_("Use Get TR Items to add at least one TR item"))
 		validate_exchange_rate(self, "exchange_rate")
@@ -40,6 +51,14 @@ class PaymentVoucher(AccountsController):
 		self.total_amount = sum(flt(row.cost) for row in self.items)
 		self.set_division(divisions)
 		self.set_accounts(tr_accounts)
+
+	def check_operator(self):
+		"""FoxPro cmdedit: PV orang lain hanya boleh diubah pemegang hak 7."""
+		if self.is_new() or self.owner == frappe.session.user:
+			return
+		if has_manager_right():
+			return
+		frappe.throw(_("You are not {0}").format(self.owner))
 
 	def validate_supplier(self):
 		"""Informasi saja, tidak masuk jurnal. Sama seperti vendcode di FoxPro."""
@@ -140,7 +159,9 @@ class PaymentVoucher(AccountsController):
 
 	def on_submit(self):
 		self.update_linked_documents()
-		make_gl_entries(self.build_gl_entries())
+		# merge_entries=False: satu baris jurnal per baris PV, seperti FoxPro,
+		# supaya job_no per baris tidak hilang saat baris digabung
+		make_gl_entries(self.build_gl_entries(), merge_entries=False)
 
 	def before_cancel(self):
 		"""TR yang sudah ditutup mengunci PV-nya, kecuali PV ini sendiri penutupnya.
@@ -170,6 +191,9 @@ class PaymentVoucher(AccountsController):
 		validate_exchange_rate(self, "exchange_rate")
 		precision = self.precision("total_amount")
 		remarks = _("PV {0} for {1}").format(self.name, self.staff_name or self.staff)
+		# journal.job_no FoxPro: diisi per baris; baris kredit hanya kalau satu PV
+		# memang cuma menyangkut satu job
+		jobs = {row.job_no for row in self.items if row.job_no}
 		entries = [
 			self.get_gl_dict(
 				{
@@ -180,6 +204,7 @@ class PaymentVoucher(AccountsController):
 					"cost_center": row.cost_center,
 					"remarks": row.description or remarks,
 					"project": None,
+					"custom_job_no": row.job_no,
 				}
 			)
 			for row in self.items
@@ -193,6 +218,7 @@ class PaymentVoucher(AccountsController):
 					"against": self.staff,
 					"cost_center": get_default_cost_center(self.company),
 					"remarks": remarks,
+					"custom_job_no": jobs.pop() if len(jobs) == 1 else None,
 				}
 			)
 		)
@@ -356,6 +382,23 @@ def get_gl_preview(name):
 	doc = frappe.get_doc("Payment Voucher", name)
 	doc.check_permission("read")
 	return doc.build_gl_entries()
+
+
+@frappe.whitelist()
+def validate_print(name):
+	"""FoxPro cmdprint: semua baris wajib punya SO, dan PV yang sudah POST
+	hanya boleh dicetak manager."""
+	doc = frappe.get_doc("Payment Voucher", name)
+	doc.check_permission("print")
+
+	if any(not row.sales_order for row in doc.items):
+		frappe.throw(_("Can't print: invalid SO number."))
+	if doc.docstatus == 1 and not has_manager_right():
+		frappe.throw(
+			_("Can't print Payment Voucher, it has been posted. Please, ask your manager.")
+		)
+
+	log_audit("Payment Voucher", name, "PRINT")
 
 
 @frappe.whitelist()

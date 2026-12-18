@@ -2,12 +2,14 @@
 
 main.prg memakai angka menu: 10 (edit TR milik operator lain), 12 (UN-PAY /
 UN-CANCEL / UN-POST), 1 (VOID). Di sini masing-masing jadi satu Role; Role-nya
-tidak diberi permission DocType apa pun, hanya penanda otorisasi.
+hanya penanda otorisasi; permission DocType-nya ada di temporary_receipt.json.
+TR Staff adalah role entry biasa: input, simpan, PAY/POST.
 """
 
 import frappe
 
 ROLES = (
+	"TR Staff",
 	"TR Supervisor",
 	"TR Reversal Manager",
 	"TR Void Manager",

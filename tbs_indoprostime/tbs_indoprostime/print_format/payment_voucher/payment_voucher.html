@@ -1,0 +1,112 @@
+{%- set tr_list = doc.items | map(attribute="temporary_receipt") | reject("none") | unique | list -%}
+<div class="pv-print">
+	<h3 class="pv-title">
+		PAYMENT VOUCHER{% if doc.division %} {{ doc.division }}{% endif %}
+	</h3>
+
+	<table class="pv-header">
+		<tr>
+			<td class="pv-label">{{ _("No") }}</td>
+			<td class="pv-value">{{ doc.name }}</td>
+			<td class="pv-label">{{ _("Staff") }}</td>
+			<td class="pv-value">{{ doc.staff }} - {{ doc.staff_name or "" }}</td>
+		</tr>
+		<tr>
+			<td class="pv-label">{{ _("Date") }}</td>
+			<td class="pv-value">{{ doc.get_formatted("transaction_date") }}</td>
+			<td class="pv-label">{{ _("Supplier") }}</td>
+			<td class="pv-value">
+				{%- if doc.supplier -%}
+					{{ frappe.db.get_value("Supplier", doc.supplier, "supplier_name") or doc.supplier }}
+				{%- endif -%}
+			</td>
+		</tr>
+		<tr>
+			<td class="pv-label">{{ _("Division") }}</td>
+			<td class="pv-value">{{ doc.division_name or doc.division or "" }}</td>
+			<td class="pv-label">{{ _("Currency") }}</td>
+			<td class="pv-value">
+				{{ doc.currency }}
+				{%- if doc.exchange_rate and doc.exchange_rate != 1 %} @ {{ doc.get_formatted("exchange_rate") }}{% endif -%}
+			</td>
+		</tr>
+		<tr>
+			<td class="pv-label">{{ _("TR No") }}</td>
+			<td class="pv-value">{{ tr_list | join(", ") }}</td>
+			<td class="pv-label">{{ _("GL TR") }}</td>
+			<td class="pv-value">{{ doc.gl_tr or "" }}</td>
+		</tr>
+	</table>
+
+	<table class="pv-items">
+		<thead>
+			<tr>
+				<th style="width: 4%">{{ _("No") }}</th>
+				<th style="width: 13%">{{ _("Job No") }}</th>
+				<th style="width: 15%">{{ _("Sales Order") }}</th>
+				<th style="width: 13%">{{ _("Item") }}</th>
+				<th>{{ _("Description") }}</th>
+				<th style="width: 18%" class="text-right">{{ _("Cost") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for row in doc.items %}
+			<tr>
+				<td class="text-center">{{ row.idx }}</td>
+				<td>{{ row.job_no or "" }}</td>
+				<td>{{ row.sales_order or "" }}</td>
+				<td>{{ row.item_code or "" }}</td>
+				<td>{{ row.description or "" }}</td>
+				<td class="text-right">{{ row.get_formatted("cost") }}</td>
+			</tr>
+			{%- endfor %}
+		</tbody>
+		<tfoot>
+			<tr>
+				<th colspan="5" class="text-right">{{ _("Total") }}</th>
+				<th class="text-right">{{ doc.get_formatted("total_amount") }}</th>
+			</tr>
+		</tfoot>
+	</table>
+</div>
+
+<style>
+	.pv-print {
+		font-size: 11px;
+	}
+	.pv-title {
+		text-align: center;
+		margin-bottom: 12px;
+		font-size: 15px;
+		letter-spacing: 1px;
+	}
+	.pv-header {
+		width: 100%;
+		margin-bottom: 10px;
+	}
+	.pv-header td {
+		padding: 2px 4px;
+		vertical-align: top;
+	}
+	.pv-label {
+		width: 11%;
+		color: #555;
+	}
+	.pv-value {
+		width: 39%;
+		font-weight: 600;
+	}
+	.pv-items {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	.pv-items th,
+	.pv-items td {
+		border: 1px solid #999;
+		padding: 3px 5px;
+	}
+	.pv-items thead th,
+	.pv-items tfoot th {
+		background: #eee;
+	}
+</style>

@@ -5,7 +5,10 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, nowdate
 
-from tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher import get_tr_items
+from tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher import (
+	get_tr_items,
+	validate_print,
+)
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import (
 	get_sales_order_data,
 )
@@ -322,3 +325,82 @@ class TestPaymentVoucher(FrappeTestCase):
 
 		tr.reload()
 		self.assertEqual(str(tr.posted_date), pv_date)
+
+	def other_user(self):
+		"""User tanpa role PV Manager, untuk menguji guard."""
+		user = "_test_pv_operator@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": user,
+					"first_name": "PV Operator",
+					"roles": [{"role": "System Manager"}],
+				}
+			).insert(ignore_permissions=True)
+		return user
+
+	def submitted_pv(self, cost=150000):
+		so = self.make_sales_order(self.divisions[0], cost)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		pv = self.make_pv(rows)
+		pv.insert()
+		pv.submit()
+		return pv
+
+	def test_other_operator_cannot_edit(self):
+		"""check_operator: PV orang lain ditolak tanpa role PV Manager."""
+		so = self.make_sales_order(self.divisions[0], 250000)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		pv = self.make_pv(rows)
+		pv.insert()
+
+		frappe.set_user(self.other_user())
+		try:
+			other = frappe.get_doc("Payment Voucher", pv.name)
+			other.items[0].cost = 100000
+			with self.assertRaises(frappe.ValidationError) as caught:
+				other.save()
+			self.assertIn("You are not", str(caught.exception))
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_print_blocked_after_post(self):
+		"""cmdprint: PV yang sudah POST hanya boleh dicetak PV Manager."""
+		pv = self.submitted_pv()
+
+		frappe.set_user(self.other_user())
+		try:
+			with self.assertRaises(frappe.ValidationError) as caught:
+				validate_print(pv.name)
+			self.assertIn("it has been posted", str(caught.exception))
+		finally:
+			frappe.set_user("Administrator")
+
+		# Administrator / PV Manager tetap boleh
+		validate_print(pv.name)
+
+	def test_gl_entries_carry_job_no(self):
+		"""journal.job_no FoxPro: tiap baris jurnal membawa Job No barisnya."""
+		pv = self.submitted_pv(175000)
+		job_no = pv.items[0].job_no
+		self.assertTrue(job_no)
+
+		entries = frappe.get_all(
+			"GL Entry",
+			filters={"voucher_type": "Payment Voucher", "voucher_no": pv.name, "is_cancelled": 0},
+			fields=["account", "debit", "credit", "custom_job_no"],
+		)
+		self.assertEqual(len(entries), 2)
+		for entry in entries:
+			self.assertEqual(entry.custom_job_no, job_no)
