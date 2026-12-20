@@ -1,0 +1,98 @@
+{
+ "actions": [],
+ "creation": "2026-12-20 09:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "temporary_receipt",
+  "transaction_date",
+  "sales_order",
+  "job_no",
+  "description",
+  "total_tr",
+  "total_pv",
+  "balance"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "temporary_receipt",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "TR No",
+   "options": "Temporary Receipt",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "temporary_receipt.transaction_date",
+   "fieldname": "transaction_date",
+   "fieldtype": "Date",
+   "label": "TR Date",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "temporary_receipt.sales_order",
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fetch_from": "temporary_receipt.job_no",
+   "fieldname": "job_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Job No",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Description"
+  },
+  {
+   "columns": 2,
+   "fieldname": "total_tr",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Total TR",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "total_pv",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Total PV",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "balance",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Balance",
+   "options": "currency",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-20 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "TBS Indoprostime",
+ "name": "TR Refund Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

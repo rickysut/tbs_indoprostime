@@ -1,0 +1,88 @@
+{%- set rows = doc.get_statement_rows() -%}
+
+<style>
+	.trr-title { text-align: center; margin-bottom: 12px; }
+	.trr-title h3 { margin: 0; letter-spacing: 1px; }
+	.trr-meta td { padding: 2px 6px; vertical-align: top; }
+	.trr-meta .label { color: #555; width: 110px; }
+	.trr-lines { width: 100%; border-collapse: collapse; margin-top: 12px; }
+	.trr-lines th, .trr-lines td { border: 1px solid #999; padding: 4px 6px; }
+	.trr-lines th { background: #eee; text-align: center; }
+	.trr-lines .num { text-align: right; white-space: nowrap; }
+	.trr-lines .code { text-align: center; width: 36px; }
+	.trr-lines tr.voucher td { color: #444; }
+	.trr-total td { background: #eee; font-weight: bold; }
+</style>
+
+<div class="trr-title">
+	<h3>TEMPORARY RECEIPT REFUND</h3>
+</div>
+
+<table class="trr-meta">
+	<tr>
+		<td class="label">{{ _("No") }}</td>
+		<td>{{ doc.name }}</td>
+		<td class="label">{{ _("Staff") }}</td>
+		<td>{{ doc.staff }} - {{ doc.staff_name or "" }}</td>
+	</tr>
+	<tr>
+		<td class="label">{{ _("Date") }}</td>
+		<td>{{ doc.get_formatted("transaction_date") }}</td>
+		<td class="label">{{ _("Division") }}</td>
+		<td>{{ doc.division or _("All") }}</td>
+	</tr>
+	<tr>
+		<td class="label">{{ _("Currency") }}</td>
+		<td>
+			{{ doc.currency }}
+			{%- if doc.exchange_rate and doc.exchange_rate != 1 %} @ {{ doc.get_formatted("exchange_rate") }}{% endif %}
+		</td>
+		<td class="label">{{ _("Printed") }}</td>
+		<td>{{ doc.get_formatted("printed_date") or "" }}</td>
+	</tr>
+</table>
+
+<table class="trr-lines">
+	<thead>
+		<tr>
+			<th>{{ _("No") }}</th>
+			<th class="code">{{ _("C") }}</th>
+			<th>{{ _("Date") }}</th>
+			<th>{{ _("Number") }}</th>
+			<th>{{ _("Description") }}</th>
+			<th>{{ _("Amount") }}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{%- for row in rows %}
+		<tr class="{{ 'voucher' if row.code == 'V' else 'receipt' }}">
+			<td class="num">{{ loop.index }}</td>
+			<td class="code">{{ row.code }}</td>
+			<td>{{ frappe.format_value(row.date, {"fieldtype": "Date"}) if row.date else "" }}</td>
+			<td>{{ row.number }}</td>
+			<td>{{ row.description or "" }}</td>
+			<td class="num">
+				{{ frappe.format_value(row.amount, {"fieldtype": "Currency", "options": "currency"}, doc) }}
+			</td>
+		</tr>
+		{%- endfor %}
+		<tr class="trr-total">
+			<td colspan="5">{{ _("Total TR") }}</td>
+			<td class="num">{{ doc.get_formatted("total_tr") }}</td>
+		</tr>
+		<tr class="trr-total">
+			<td colspan="5">{{ _("Total PV") }}</td>
+			<td class="num">{{ doc.get_formatted("total_pv") }}</td>
+		</tr>
+		<tr class="trr-total">
+			<td colspan="5">
+				{{ _("Balance") }}
+				&mdash;
+				{%- if doc.balance > 0 %} {{ _("to be returned by staff") }}
+				{%- elif doc.balance < 0 %} {{ _("to be reimbursed to staff") }}
+				{%- else %} {{ _("settled") }}{% endif %}
+			</td>
+			<td class="num">{{ doc.get_formatted("balance") }}</td>
+		</tr>
+	</tbody>
+</table>
