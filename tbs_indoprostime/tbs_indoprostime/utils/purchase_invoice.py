@@ -473,3 +473,14 @@ def set_division(doc, method=None):
 		return
 
 	doc.custom_division = frappe.db.get_value("Sales Order", orders[0], "custom_division")
+
+
+def set_pph_amount(doc, method=None):
+	"""Jumlahkan baris yang ditandai PPh 23, padanan `VINVOICE.AMOUNT_PPH`.
+
+	FoxPro menurunkan angka ini dengan mencocokkan teks deskripsi baris
+	('PPH 23' / 'PPH23'); di sini sumbernya checkbox `custom_pph` per baris.
+	PPh di sisi AP bukan pajak yang dipotong melainkan baris biaya, jadi
+	nilainya ikut masuk `net_total` dan tidak membuat baris pajak apa pun.
+	"""
+	doc.custom_pph_amount = sum(flt(item.amount) for item in doc.items if item.custom_pph)

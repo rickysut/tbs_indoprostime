@@ -5,18 +5,19 @@
 
 Padanan FoxPro `Form/apstatement.scx` ("AP Statements").
 
-Pecahan nilainya mengikuti kolom `VINVOICE.DBF`:
+Pecahan nilainya mengikuti `vinvoice.scx`, yang memilah tiap baris biaya menjadi
+tiga keranjang lalu menjumlahkannya:
 
-	amount_sub = net_total
-	amount_tot = grand_total
+	amount_pph = baris PPh 23          -> custom_pph_amount
+	amount_vat = baris VAT             -> total_taxes_and_charges
+	amount_sub = baris selain keduanya -> net_total - custom_pph_amount
+	amount_tot = ketiganya             -> grand_total
 	amount_pay = grand_total - outstanding_amount
 	amount_bal = outstanding_amount
 
-**Catatan:** `VINVOICE.DBF` memisahkan `AMOUNT_VAT` dan `AMOUNT_PPH`, tapi
-Purchase Invoice di app ini belum punya field PPh tersendiri seperti
-`custom_pph_amount` di sisi AR. Jadi di sini hanya ada satu kolom Tax
-(`total_taxes_and_charges`) dan PPh tidak bisa dipisahkan. Lihat pertanyaan
-terbuka di `foxpro/ar-ap-statement.md` §6.
+PPh di sisi AP bukan pajak yang dipotong melainkan baris biaya, jadi nilainya
+ikut di dalam `net_total` dan harus dikeluarkan dari Subtotal supaya
+Subtotal + PPh + VAT = Total seperti di FoxPro.
 
 View ketiga di FoxPro, "Per Page" (`ApState_Page.frx`), belum dibuat — bedanya
 dengan Detail masih menunggu penjelasan user.
@@ -62,8 +63,8 @@ def _get_invoices(filters):
 		SELECT
 			pi.name, pi.posting_date, pi.due_date, pi.supplier, pi.supplier_name,
 			pi.custom_division, pi.bill_no, pi.currency, pi.conversion_rate,
-			pi.net_total, pi.total_taxes_and_charges, pi.grand_total,
-			pi.outstanding_amount
+			pi.net_total, pi.custom_pph_amount, pi.total_taxes_and_charges,
+			pi.grand_total, pi.outstanding_amount
 		FROM `tabPurchase Invoice` pi
 		WHERE {conditions}
 		ORDER BY pi.supplier, pi.posting_date, pi.name
@@ -76,7 +77,8 @@ def _get_invoices(filters):
 def _amounts(invoice):
 	"""Pecahan nilai satu invoice, dalam valas invoice itu sendiri."""
 	return {
-		"amount_sub": flt(invoice.net_total),
+		"amount_sub": flt(invoice.net_total) - flt(invoice.custom_pph_amount),
+		"amount_pph": flt(invoice.custom_pph_amount),
 		"amount_tax": flt(invoice.total_taxes_and_charges),
 		"amount_tot": flt(invoice.grand_total),
 		"amount_pay": flt(invoice.grand_total) - flt(invoice.outstanding_amount),
@@ -115,6 +117,7 @@ def _build_summary_rows(invoices):
 				"currency": invoice.currency,
 				"invoices": 0,
 				"amount_sub": 0.0,
+				"amount_pph": 0.0,
 				"amount_tax": 0.0,
 				"amount_tot": 0.0,
 				"amount_pay": 0.0,
@@ -131,7 +134,8 @@ def _build_summary_rows(invoices):
 def _amount_columns():
 	return [
 		{"label": _("Subtotal"), "fieldname": "amount_sub", "fieldtype": "Currency", "options": "currency", "width": 120},
-		{"label": _("Tax"), "fieldname": "amount_tax", "fieldtype": "Currency", "options": "currency", "width": 110},
+		{"label": _("PPh 23"), "fieldname": "amount_pph", "fieldtype": "Currency", "options": "currency", "width": 110},
+		{"label": _("VAT"), "fieldname": "amount_tax", "fieldtype": "Currency", "options": "currency", "width": 110},
 		{"label": _("Total"), "fieldname": "amount_tot", "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"label": _("Paid"), "fieldname": "amount_pay", "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"label": _("Balance"), "fieldname": "amount_bal", "fieldtype": "Currency", "options": "currency", "width": 130},

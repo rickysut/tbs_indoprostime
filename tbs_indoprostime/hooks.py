@@ -166,6 +166,7 @@ doc_events = {
         "validate": [
             "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.validate_sales_order_items",
             "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.set_division",
+            "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.set_pph_amount",
         ],
         "on_submit": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_submit",
         "on_cancel": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_cancel",
