@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Team ERP and contributors
 // For license information, please see license.txt
 
-frappe.query_reports["IPT - Cash & Bank Daily"] = {
+frappe.query_reports["IPT - Cash and Bank Daily"] = {
 	filters: [
 		{
 			fieldname: "company",
@@ -65,7 +65,7 @@ frappe.query_reports["IPT - Cash & Bank Daily"] = {
 		// Pilihan "File" (export to XLS) di trial_daily_acc.scx.
 		report.page.add_inner_button(__("Export Excel"), () => {
 			open_url_post(
-				"/api/method/tbs_indoprostime.tbs_indoprostime.report.ipt___cash___bank_daily.ipt___cash___bank_daily.export_xlsx",
+				"/api/method/tbs_indoprostime.tbs_indoprostime.report.ipt___cash_and_bank_daily.ipt___cash_and_bank_daily.export_xlsx",
 				{ filters: JSON.stringify(frappe.query_report.get_filter_values()) }
 			);
 		});

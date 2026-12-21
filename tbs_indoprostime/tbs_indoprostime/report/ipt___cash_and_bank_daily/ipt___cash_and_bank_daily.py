@@ -1,7 +1,12 @@
 # Copyright (c) 2026, Team ERP and Contributors
 # For license information, please see license.txt
 
-"""Cash & Bank Daily.
+"""Cash and Bank Daily.
+
+Namanya memakai "and", bukan "&", karena Frappe menurunkan nama modul Python dari
+nama report lewat `frappe.scrub()`, yang hanya mengubah spasi dan `-` jadi `_`.
+Tanda `&` akan ikut masuk ke nama modul dan tidak akan pernah cocok dengan nama
+folder mana pun.
 
 Padanan FoxPro `Form/trial_daily_acc.scx` ("CASH & BANK DAILY (Office)") dan
 `Form/trial_daily_opr.scx` ("(Operational)"). Isi kedua form itu identik, hanya

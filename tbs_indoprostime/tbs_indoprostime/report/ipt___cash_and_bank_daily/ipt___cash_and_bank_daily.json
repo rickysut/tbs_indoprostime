@@ -14,11 +14,11 @@
  "modified": "2026-12-21 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
- "name": "IPT - Cash & Bank Daily",
+ "name": "IPT - Cash and Bank Daily",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "GL Entry",
- "report_name": "IPT - Cash & Bank Daily",
+ "report_name": "IPT - Cash and Bank Daily",
  "report_type": "Script Report",
  "roles": [],
  "timeout": 0
