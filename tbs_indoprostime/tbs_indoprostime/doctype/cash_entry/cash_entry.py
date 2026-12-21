@@ -1,7 +1,6 @@
 """Kas masuk dan kas keluar langsung: satu akun kas melawan beberapa baris akun."""
 
 import frappe
-from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.utils import flt
@@ -13,6 +12,7 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_company_currency,
 	get_default_cost_center,
+	post_gl_entries,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -55,7 +55,7 @@ class CashEntry(AccountsController):
 			self.person_name = frappe.db.get_value("Employee", self.staff, "employee_name")
 
 	def on_submit(self):
-		make_gl_entries(self.build_gl_entries())
+		post_gl_entries(self, self.build_gl_entries())
 
 	def on_cancel(self):
 		super().on_cancel()

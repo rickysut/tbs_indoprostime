@@ -29,3 +29,5 @@ tbs_indoprostime.patches.add_invoice_division_field
 tbs_indoprostime.patches.backfill_invoice_division
 tbs_indoprostime.patches.add_purchase_pph_fields
 tbs_indoprostime.patches.backfill_purchase_pph
+tbs_indoprostime.patches.add_gl_entry_staff
+tbs_indoprostime.patches.backfill_gl_entry_staff

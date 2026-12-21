@@ -1,5 +1,4 @@
 import frappe
-from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.model.naming import make_autoname
@@ -17,6 +16,7 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
 	gl_pair,
+	post_gl_entries,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -268,7 +268,7 @@ class TemporaryReceipt(AccountsController):
 
 		entries = self.build_gl_entries(state)
 		if entries:
-			make_gl_entries(entries)
+			post_gl_entries(self, entries)
 
 		self.db_set("gl_state", state, update_modified=False)
 

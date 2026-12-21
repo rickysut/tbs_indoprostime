@@ -1,5 +1,4 @@
 import frappe
-from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.utils import flt
@@ -12,6 +11,7 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
 	get_default_expense_account,
+	post_gl_entries,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -88,7 +88,7 @@ class CashAdvanceSettlement(AccountsController):
 				)
 
 	def on_submit(self):
-		make_gl_entries(self.build_gl_entries())
+		post_gl_entries(self, self.build_gl_entries())
 		update_cash_advance(self.cash_advance)
 
 	def before_cancel(self):

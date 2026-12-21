@@ -1,7 +1,7 @@
 """Shared helpers for the documents in this app that post to the general ledger."""
 
 import frappe
-from erpnext.accounts.general_ledger import make_reverse_gl_entries
+from erpnext.accounts.general_ledger import make_gl_entries, make_reverse_gl_entries
 from frappe import _
 from frappe.utils import flt
 
@@ -72,6 +72,25 @@ def gl_pair(doc, debit_account, credit_account, amount, posting_date=None, cost_
 		doc.get_gl_dict({**common, "account": debit_account, "debit": amount, "against": credit_account}),
 		doc.get_gl_dict({**common, "account": credit_account, "credit": amount, "against": debit_account}),
 	]
+
+
+def post_gl_entries(doc, entries, **kwargs):
+	"""make_gl_entries dengan Staff dokumennya dicap ke tiap baris.
+
+	Padanan `journal.staff` FoxPro, yang terisi di hampir semua baris kas/bank
+	(1.236.409 dari 2.000.505 baris). Dipakai filter dan kolom Staff di
+	`IPT - View Daily Ledger`. Lihat `foxpro/gl-trial-ledger.md` §3.
+
+	Semua dokumen app ini yang menjurnal lewat sini, supaya dokumen baru ikut
+	tercap tanpa perlu diingat satu per satu. Cash Advance memakai `employee`,
+	sisanya `staff`.
+	"""
+	staff = doc.get("staff") or doc.get("employee")
+	if staff:
+		for entry in entries:
+			entry["custom_staff"] = staff
+
+	make_gl_entries(entries, **kwargs)
 
 
 def reverse_gl_entries(doc):

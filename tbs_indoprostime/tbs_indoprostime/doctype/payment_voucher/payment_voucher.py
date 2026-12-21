@@ -1,5 +1,4 @@
 import frappe
-from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.utils import flt, fmt_money, formatdate, getdate, today
@@ -10,6 +9,7 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_default_cost_center,
 	get_default_expense_account,
+	post_gl_entries,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -161,7 +161,7 @@ class PaymentVoucher(AccountsController):
 		self.update_linked_documents()
 		# merge_entries=False: satu baris jurnal per baris PV, seperti FoxPro,
 		# supaya job_no per baris tidak hilang saat baris digabung
-		make_gl_entries(self.build_gl_entries(), merge_entries=False)
+		post_gl_entries(self, self.build_gl_entries(), merge_entries=False)
 
 	def before_cancel(self):
 		"""TR yang sudah ditutup mengunci PV-nya, kecuali PV ini sendiri penutupnya.

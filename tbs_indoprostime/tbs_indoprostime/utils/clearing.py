@@ -9,7 +9,6 @@ setiap kali tahapnya berubah semua jurnal dibalik lalu diposting ulang.
 """
 
 import frappe
-from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
 from frappe.utils import flt
@@ -18,6 +17,7 @@ from tbs_indoprostime.tbs_indoprostime.utils.accounting import (
 	base_amount,
 	get_company_currency,
 	get_default_cost_center,
+	post_gl_entries,
 	reverse_gl_entries,
 	validate_account,
 	validate_exchange_rate,
@@ -363,7 +363,7 @@ class ClearingDocument(AccountsController):
 		if entries:
 			# tanpa merge: baris Clear dan baris Apply punya tanggal posting berbeda,
 			# dan posting_date bukan bagian dari kunci merge ERPNext
-			make_gl_entries(entries, merge_entries=False)
+			post_gl_entries(self, entries, merge_entries=False)
 
 		self.db_set("gl_state", signature if state else "", update_modified=False)
 		self.stamp_posted_allocations("applied" in state)
