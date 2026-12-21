@@ -74,8 +74,8 @@ class TestTRRefund(FrappeTestCase):
 				"conversion_rate": kurs,
 				"transaction_date": nowdate(),
 				"delivery_date": nowdate(),
-				"division": self.division,
-				"branch": self.branch,
+				"custom_division": self.division,
+				"custom_branch": self.branch,
 				"items": [
 					{
 						"item_code": self.item_code,
