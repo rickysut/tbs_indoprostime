@@ -163,7 +163,10 @@ doc_events = {
     },
     "Purchase Invoice": {
         "before_validate": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.set_payable_account_by_currency",
-        "validate": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.validate_sales_order_items",
+        "validate": [
+            "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.validate_sales_order_items",
+            "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.set_division",
+        ],
         "on_submit": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_submit",
         "on_cancel": "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.on_cancel",
     }

@@ -25,3 +25,5 @@ tbs_indoprostime.patches.create_pv_roles
 tbs_indoprostime.patches.add_gl_entry_job_no
 tbs_indoprostime.patches.create_tr_roles #2026-12-18
 tbs_indoprostime.patches.hide_so_tax_fields
+tbs_indoprostime.patches.add_invoice_division_field
+tbs_indoprostime.patches.backfill_invoice_division

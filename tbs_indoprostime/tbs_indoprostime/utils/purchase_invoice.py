@@ -455,3 +455,21 @@ def update_sales_order_costs(doc, method=None):
 		frappe.db.set_value(
 			"Sales Order Item", item.custom_so_detail, values, update_modified=False
 		)
+
+
+def set_division(doc, method=None):
+	"""Isi Division dari Sales Order yang dirujuk barisnya.
+
+	Purchase Invoice menyimpan link Sales Order di item (`custom_customer_order`),
+	bukan di header, jadi divisinya tidak bisa diambil lewat fetch_from seperti
+	Sales Invoice. Dipakai filter Divisi di laporan AP (lihat
+	`foxpro/ar-ap-statement.md` §4).
+
+	Diambil dari baris pertama yang punya Sales Order; satu Vendor Invoice selalu
+	lahir dari satu SO (lihat make_purchase_invoice di berkas ini).
+	"""
+	orders = [item.custom_customer_order for item in doc.items if item.custom_customer_order]
+	if not orders:
+		return
+
+	doc.custom_division = frappe.db.get_value("Sales Order", orders[0], "custom_division")
