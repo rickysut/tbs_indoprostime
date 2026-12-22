@@ -445,6 +445,7 @@
    "report": 1,
    "role": "TR Reversal Manager",
    "share": 1,
+   "submit": 1,
    "write": 1
   },
   {
@@ -456,6 +457,7 @@
    "report": 1,
    "role": "TR Void Manager",
    "share": 1,
+   "submit": 1,
    "write": 1
   }
  ],
