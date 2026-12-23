@@ -301,7 +301,10 @@ fixtures = [
     # {"dt": "Workflow State"},
     
     # 5. Print Format
-    {"dt": "Print Format"},
+    # Tidak perlu fixture: print format app ini standard (ada filenya di
+    # print_format/), jadi sudah ikut terpasang lewat migrate. Fixture malah
+    # bisa menimpa hasil edit file saat migrate berikutnya.
+    # {"dt": "Print Format"},
     
     # 6. Workspace (dengan filter spesifik)
     # {
