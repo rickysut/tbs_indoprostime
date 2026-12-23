@@ -37,16 +37,19 @@ frappe.ui.form.on("Air Freight", {
 				add_input_suffix(frm, "handling_greater_kg", "Kg");
 				add_input_prefix(frm, "handling_min_price", "IDR");
 				add_input_prefix(frm, "handling_greater_price", "IDR");
+				add_input_suffix(frm, "handling_greater_price", "/Kg");
 
 				add_input_suffix(frm, "box_min_kg", "Kg");
 				add_input_suffix(frm, "box_greater_kg", "Kg");
 				add_input_prefix(frm, "box_min_price", "IDR");
 				add_input_prefix(frm, "box_greater_price", "IDR");
+				add_input_suffix(frm, "box_greater_price", "/Kg");
 
 				add_input_suffix(frm, "fuso_min_kg", "Kg");
 				add_input_suffix(frm, "fuso_greater_kg", "Kg");
 				add_input_prefix(frm, "fuso_min_price", "IDR");
 				add_input_prefix(frm, "fuso_greater_price", "IDR");
+				add_input_suffix(frm, "fuso_greater_price", "/Kg");
 
 				apply_horizontal_group(frm, [
 					{ fieldname: "admin_item", width: 20 },
@@ -275,6 +278,9 @@ function add_input_affix(frm, fieldname, text, position) {
 			input.form-control.has-input-affix.has-input-suffix {
 				border-radius: 8px 0 0 8px !important;
 			}
+			input.form-control.has-input-affix.has-input-prefix.has-input-suffix {
+				border-radius: 0 !important;
+			}
 			.input-affix-badge {
 				flex: 0 0 auto;
 				display: flex;
@@ -301,16 +307,21 @@ function add_input_affix(frm, fieldname, text, position) {
 	let is_prefix = position === "prefix";
 	let cls = is_prefix ? "prefix" : "suffix";
 
-	$input.removeClass("has-input-prefix has-input-suffix").addClass(`has-input-affix has-input-${cls}`);
+	// Kelas sisi lain TIDAK dibuang: satu field boleh punya prefix dan suffix
+	// sekaligus (mis. IDR ... /Kg).
+	$input.addClass(`has-input-affix has-input-${cls}`);
+
+	let has_prefix = $input.hasClass("has-input-prefix");
+	let has_suffix = $input.hasClass("has-input-suffix");
 	$input[0].style.setProperty(
 		"border-radius",
-		is_prefix ? "0 8px 8px 0" : "8px 0 0 8px",
+		has_prefix && has_suffix ? "0" : has_prefix ? "0 8px 8px 0" : "8px 0 0 8px",
 		"important"
 	);
 	$input.parent().addClass("input-affix-wrap");
 
-	// Hapus badge lama supaya tidak duplikat
-	$input.siblings(".input-affix-badge").remove();
+	// Hapus badge lama di sisi ini saja, badge sisi lain dibiarkan
+	$input.siblings(`.input-affix-badge.${cls}`).remove();
 
 	if (text) {
 		let $badge = $(`<span class="input-affix-badge ${cls}">${text}</span>`);

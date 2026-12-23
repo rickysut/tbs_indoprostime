@@ -50,10 +50,13 @@ frappe.ui.form.on("Sea Freight", {
 			add_input_prefix(frm, "agency_fee", "IDR");
 			add_input_prefix(frm, "clearance_min_cbm_price", "IDR");
 			add_input_prefix(frm, "clearance_greater_price", "IDR");
+			add_input_suffix(frm, "clearance_greater_price", "/Cbm");
 			add_input_prefix(frm, "box_min_price", "IDR");
 			add_input_prefix(frm, "box_greater_price", "IDR");
+			add_input_suffix(frm, "box_greater_price", "/Cbm");
 			add_input_prefix(frm, "fuso_min_price", "IDR");
 			add_input_prefix(frm, "fuso_greater_price", "IDR");
+			add_input_suffix(frm, "fuso_greater_price", "/Cbm");
 
 			apply_horizontal_group(frm, [
 				{ fieldname: "admin_item", width: 20 },

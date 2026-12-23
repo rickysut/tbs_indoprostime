@@ -29,7 +29,7 @@ frappe.pages["print_log_report"].on_page_load = function (wrapper) {
 		fieldname: "doc_type",
 		label: __("DocType Type"),
 		fieldtype: "Select",
-		options: "\nCustomer Order\nCustomer Invoice\nVendor Invoice",
+		options: "\nSales Order\nCustomer Invoice\nVendor Invoice",
 		change: refresh_if_ready,
 	});
 

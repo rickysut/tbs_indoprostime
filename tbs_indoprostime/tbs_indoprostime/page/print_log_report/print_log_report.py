@@ -8,7 +8,7 @@ def get_logs(start_date, end_date, doc_type=None):
         frappe.throw(_("Start Date and End Date are required"))
 
     doctype_map = {
-        "Customer Order": "Sales Order",
+        "Sales Order": "Sales Order",
         "Customer Invoice": "Sales Invoice",
         "Vendor Invoice": "Purchase Invoice",
     }

@@ -183,7 +183,7 @@ def _get_columns():
 	return [
 		{"label": _("Division"), "fieldname": "division", "fieldtype": "Link", "options": "Division", "width": 80},
 		{"label": _("Branch"), "fieldname": "branch", "fieldtype": "Link", "options": "Branch", "width": 90},
-		{"label": _("Customer Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 140},
+		{"label": _("Sales Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 140},
 		{"label": _("Date"), "fieldname": "transaction_date", "fieldtype": "Date", "width": 95},
 		{"label": _("Job No"), "fieldname": "job_no", "fieldtype": "Data", "width": 110},
 		{"label": _("Customer"), "fieldname": "customer", "fieldtype": "Link", "options": "Customer", "width": 120},
@@ -222,7 +222,7 @@ def export_xlsx(filters=None):
 	name = " ".join(
 		part
 		for part in [
-			"Register Customer Order",
+			"Register Sales Order",
 			filters.division,
 			filters.branch,
 			filters.from_date,
@@ -239,10 +239,10 @@ NUMERIC_FIELDTYPES = ("Currency", "Float", "Int")
 def _build_workbook(filters, columns, data):
 	# lebar kolom report dalam pixel; satuan Excel kira-kira satu karakter per 7 pixel
 	sheet = XlsxSheet(
-		"Register Customer Order", [max(9, int(col["width"] / 7)) for col in columns]
+		"Register Sales Order", [max(9, int(col["width"] / 7)) for col in columns]
 	)
 
-	sheet.heading(_("Register Customer Order"))
+	sheet.heading(_("Register Sales Order"))
 	sheet.meta(_("Period"), f"{format_date(filters.from_date)} - {format_date(filters.to_date)}")
 	sheet.meta(_("Division"), filters.division or _("All"))
 	sheet.meta(_("Branch"), filters.branch or _("All"))

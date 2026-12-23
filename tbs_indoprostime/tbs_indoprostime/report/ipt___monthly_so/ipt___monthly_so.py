@@ -181,7 +181,7 @@ def _get_message(filters):
 def _get_columns():
 	return [
 		{"label": _("Date"), "fieldname": "transaction_date", "fieldtype": "Date", "width": 95},
-		{"label": _("Customer Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 140},
+		{"label": _("Sales Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 140},
 		{"label": _("Job No"), "fieldname": "job_no", "fieldtype": "Data", "width": 110},
 		{"label": _("MBL"), "fieldname": "master_no", "fieldtype": "Data", "width": 120},
 		{"label": _("HBL"), "fieldname": "house_no", "fieldtype": "Data", "width": 120},

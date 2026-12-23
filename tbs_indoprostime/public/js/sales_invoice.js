@@ -24,9 +24,29 @@ frappe.ui.form.on("Sales Invoice", {
 
 	refresh(frm) {
 		hide_add_multiple_button(frm);
+		set_item_query(frm);
 		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 });
+
+// Item hanya boleh dari Division yang sama dengan header. ERPNext memasang
+// query item_code di onload (sales_common.js setup_queries), jadi pemasangan
+// ulang di refresh menang. Filter bawaan (is_sales_item/has_variants)
+// dipertahankan, custom_division ditambahkan di atasnya.
+function set_item_query(frm) {
+	frm.set_query("item_code", "items", function () {
+		const filters = { is_sales_item: 1, has_variants: 0 };
+
+		if (frm.doc.custom_division) {
+			filters["custom_division"] = frm.doc.custom_division;
+		}
+
+		return {
+			query: "erpnext.controllers.queries.item_query",
+			filters: filters,
+		};
+	});
+}
 
 // Grup "Get Items From" dirombak:
 //   - Timesheet dan Delivery Note dibuang, tidak dipakai di app ini.

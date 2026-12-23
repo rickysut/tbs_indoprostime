@@ -46,8 +46,8 @@ frappe.query_reports["IPT - PL Report"] = {
 			label: __("Group By"),
 			fieldtype: "Select",
 			// Agent menggantikan P/L per Agent, Division menggantikan P/L Summary
-			options: ["Customer Order", "Agent", "Division"],
-			default: "Customer Order",
+			options: ["Sales Order", "Agent", "Division"],
+			default: "Sales Order",
 		},
 		{
 			fieldname: "sort_by",
@@ -55,7 +55,7 @@ frappe.query_reports["IPT - PL Report"] = {
 			fieldtype: "Select",
 			options: ["Date", "Number", "Customer"],
 			default: "Date",
-			depends_on: "eval:!doc.group_by || doc.group_by == 'Customer Order'",
+			depends_on: "eval:!doc.group_by || doc.group_by == 'Sales Order'",
 		},
 	],
 

@@ -6,10 +6,37 @@ from frappe.model.document import Document
 
 
 class BusinessPartner(Document):
-	def on_update(self):
-		self.sync_customer_and_supplier()
+	def onload(self):
+		self.refresh_fetched_details("primary_address", "Address")
+		self.refresh_fetched_details("primary_contact", "Contact")
 
-	def after_insert(self):
+	def refresh_fetched_details(self, link_fieldname, link_doctype):
+		"""Re-read fields fetched from Address/Contact so the form always shows current data.
+
+		Fetched values are stored on this doctype, so they go stale when the linked
+		Address/Contact is changed or imported afterwards.
+		"""
+		docname = self.get(link_fieldname)
+		if not docname:
+			return
+
+		fields_to_fetch = self.meta.get_fields_to_fetch(link_fieldname)
+		if not fields_to_fetch:
+			return
+
+		values = frappe.db.get_value(
+			link_doctype,
+			docname,
+			[df.fetch_from.split(".")[-1] for df in fields_to_fetch],
+			as_dict=True,
+		)
+		if not values:
+			return
+
+		for df in fields_to_fetch:
+			self.set_fetch_from_value(link_doctype, df, values)
+
+	def on_update(self):
 		self.sync_customer_and_supplier()
 
 	def sync_customer_and_supplier(self):
@@ -56,8 +83,7 @@ class BusinessPartner(Document):
 		if existing:
 			customer.save()
 		else:
-			customer.name = self.bp_code
-			customer.insert()
+			customer.insert(set_name=self.bp_code)
 
 	def sync_supplier(self):
 		existing = frappe.db.exists("Supplier", self.bp_code)
@@ -99,8 +125,7 @@ class BusinessPartner(Document):
 		if existing:
 			supplier.save()
 		else:
-			supplier.name = self.bp_code
-			supplier.insert()
+			supplier.insert(set_name=self.bp_code)
 
 	def get_customer_group(self):
 		default_group = frappe.db.get_single_value("Selling Settings", "customer_group")

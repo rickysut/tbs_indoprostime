@@ -140,7 +140,7 @@ def _get_columns():
 		{"label": _("Origin"), "fieldname": "origin", "fieldtype": "Data", "width": 90},
 		{"label": _("Destination"), "fieldname": "destination", "fieldtype": "Data", "width": 90},
 		{"label": _("Orders"), "fieldname": "orders", "fieldtype": "Int", "width": 70},
-		{"label": _("Customer Order"), "fieldname": "sales_orders", "fieldtype": "Data", "width": 220},
+		{"label": _("Sales Order"), "fieldname": "sales_orders", "fieldtype": "Data", "width": 220},
 		{"label": _("Chg Wgt"), "fieldname": "chargeable_weight", "fieldtype": "Float", "width": 90},
 		{"label": _("Sell IDR"), "fieldname": "sell_idr", "fieldtype": "Currency", "width": 120},
 		{"label": _("Sell Valas"), "fieldname": "sell_valas", "fieldtype": "Float", "width": 110},

@@ -174,8 +174,8 @@ class CustomSalesInvoice(SalesInvoice):
 		if row_currency != self.currency:
 			frappe.msgprint(
 				_(
-					"Row {0}: invoice currency {1} does not match Customer Order line currency {2}."
-					" Selling value was not written back to the Customer Order."
+					"Row {0}: invoice currency {1} does not match Sales Order line currency {2}."
+					" Selling value was not written back to the Sales Order."
 				).format(item.idx, self.currency, row_currency),
 				indicator="orange",
 			)

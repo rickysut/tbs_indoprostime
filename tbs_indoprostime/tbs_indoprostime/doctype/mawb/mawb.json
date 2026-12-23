@@ -75,7 +75,7 @@
   {
    "fieldname": "customer_order",
    "fieldtype": "Link",
-   "label": "Customer Order",
+   "label": "Sales Order",
    "options": "Sales Order"
   }
  ],

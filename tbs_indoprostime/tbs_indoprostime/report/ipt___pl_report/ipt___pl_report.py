@@ -41,7 +41,7 @@ from frappe.utils import cstr, flt, format_date
 from tbs_indoprostime.tbs_indoprostime.utils.accounting import get_asset_cost_items
 from tbs_indoprostime.tbs_indoprostime.utils.xlsx_report import HEADER_FILL, XlsxSheet
 
-GROUP_BY_ORDER = "Customer Order"
+GROUP_BY_ORDER = "Sales Order"
 # Group By -> kolom Sales Order yang dipakai sebagai kunci ringkasan
 GROUP_FIELDS = {"Agent": "custom_overseas_agent", "Division": "custom_division"}
 
@@ -292,7 +292,7 @@ def _get_columns(filters=None):
 
 	return [
 		{"label": _("Division"), "fieldname": "division", "fieldtype": "Link", "options": "Division", "width": 75},
-		{"label": _("Customer Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
+		{"label": _("Sales Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
 		{"label": _("Date"), "fieldname": "transaction_date", "fieldtype": "Date", "width": 90},
 		{"label": _("ETA"), "fieldname": "eta", "fieldtype": "Date", "width": 90},
 		{"label": _("Customer"), "fieldname": "customer_name", "fieldtype": "Data", "width": 170},

@@ -113,7 +113,7 @@ def _get_columns():
 	return [
 		{"label": _("Division"), "fieldname": "division", "fieldtype": "Link", "options": "Division", "width": 75},
 		{"label": _("Master No"), "fieldname": "master_no", "fieldtype": "Data", "width": 120},
-		{"label": _("Customer Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
+		{"label": _("Sales Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
 		{"label": _("ETD"), "fieldname": "etd", "fieldtype": "Date", "width": 90},
 		{"label": _("Customer"), "fieldname": "customer", "fieldtype": "Link", "options": "Customer", "width": 100},
 		{"label": _("Customer Name"), "fieldname": "customer_name", "fieldtype": "Data", "width": 190},

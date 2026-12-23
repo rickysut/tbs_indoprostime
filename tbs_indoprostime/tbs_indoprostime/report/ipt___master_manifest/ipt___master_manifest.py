@@ -171,7 +171,7 @@ def _get_columns(filters):
 		{"label": _("Division"), "fieldname": "division", "fieldtype": "Link", "options": "Division", "width": 75},
 		{"label": _("Master No"), "fieldname": "master_no", "fieldtype": "Data", "width": 140},
 		{"label": _("House No"), "fieldname": "house_no", "fieldtype": "Data", "width": 140},
-		{"label": _("Customer Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
+		{"label": _("Sales Order"), "fieldname": "sales_order", "fieldtype": "Link", "options": "Sales Order", "width": 135},
 		{"label": _("ETD"), "fieldname": "etd", "fieldtype": "Date", "width": 90},
 		{"label": _("Shipper"), "fieldname": "shipper", "fieldtype": "Data", "width": 180},
 		{"label": _("Consignee"), "fieldname": "consignee", "fieldtype": "Data", "width": 180},

@@ -21,9 +21,29 @@ frappe.ui.form.on("Purchase Invoice", {
 		override_items_add_row(frm);
 		hide_add_multiple_button(frm);
 		hide_create_purchase_receipt(frm);
+		set_item_query(frm);
 		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 });
+
+// Pengaman kedua untuk Division: baris item normalnya hanya masuk lewat dialog
+// Customer Order (item_code read-only, lihat lock_item_code_in_grid), tapi kalau
+// field itu sedang tidak terkunci, daftar Item tetap terbatas pada Division
+// header. Filter bawaan buying.js (is_purchase_item/has_variants) dipertahankan.
+function set_item_query(frm) {
+	frm.set_query("item_code", "items", function () {
+		const filters = { is_purchase_item: 1, has_variants: 0 };
+
+		if (frm.doc.custom_division) {
+			filters["custom_division"] = frm.doc.custom_division;
+		}
+
+		return {
+			query: "erpnext.controllers.queries.item_query",
+			filters: filters,
+		};
+	});
+}
 
 // Hide link tertentu di tab Connections
 function hide_unwanted_connections(frm) {
@@ -53,10 +73,10 @@ function hide_unwanted_connections(frm) {
 		.appendTo("head");
 }
 
-// Ganti menu Get Items From: hide PO/PR, tambah Customer Order (dari Sales Order)
+// Ganti menu Get Items From: hide PO/PR, tambah Sales Order
 function setup_get_items_from(frm) {
 	const GROUP = __("Get Items From");
-	const LABEL = __("Customer Order");
+	const LABEL = __("Sales Order");
 
 	function add_customer_order_button() {
 		if (frm.custom_buttons && frm.custom_buttons[LABEL]) return;
@@ -144,7 +164,7 @@ function open_customer_order_dialog(frm) {
 
 function show_customer_order_dialog(frm, filters, existing_so_details) {
 	const d = new frappe.ui.Dialog({
-		title: __("Customer Order"),
+		title: __("Sales Order"),
 		fields: [
 			{
 				fieldname: "source_so",

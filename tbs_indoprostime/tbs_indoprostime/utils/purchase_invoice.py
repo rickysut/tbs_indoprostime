@@ -407,7 +407,7 @@ def _check_currency_matches_so(doc):
 		if so_item.currency != doc.currency:
 			frappe.throw(
 				_(
-					"Row {0}: Vendor Invoice currency {1} does not match Customer Order line currency {2}."
+					"Row {0}: Vendor Invoice currency {1} does not match Sales Order line currency {2}."
 				).format(item.idx, doc.currency, so_item.currency),
 				title=_("Currency Does Not Match"),
 			)

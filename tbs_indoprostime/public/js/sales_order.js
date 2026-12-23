@@ -175,7 +175,7 @@ frappe.ui.form.on("Sales Order", {
 				}
 
 				const d = new frappe.ui.Dialog({
-					title: __("Duplicate From Customer Order"),
+					title: __("Duplicate From Sales Order"),
 					fields: [
 						{
 							fieldname: "source_so",
