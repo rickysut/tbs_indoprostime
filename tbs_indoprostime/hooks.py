@@ -335,5 +335,8 @@ fixtures = [
     # 10. Role & Module Profile
     # {"dt": "Role"},
     # {"dt": "Module Profile"},
+    # Sidebar Menu itu NestedSet: setelah export-fixtures, isi
+    # fixtures/sidebar_menu.json HARUS diurutkan parent dulu baru anaknya,
+    # kalau tidak sync_fixtures gagal di update_add_node (parent belum ada).
     {"dt": "Sidebar Menu"},
 ]
