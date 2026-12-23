@@ -377,7 +377,7 @@
  "modified": "2026-11-16 21:21:16.969952",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
- "name": "Sea Import Freight Settings",
+ "name": "Sea Import Freight",
  "naming_rule": "By \"Naming Series\" field",
  "owner": "Administrator",
  "permissions": [

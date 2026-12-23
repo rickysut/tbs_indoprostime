@@ -5,5 +5,5 @@
 from frappe.model.document import Document
 
 
-class AirFreightSettings(Document):
+class SeaFreight(Document):
 	pass

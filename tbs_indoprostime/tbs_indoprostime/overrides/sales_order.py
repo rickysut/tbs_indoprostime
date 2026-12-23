@@ -101,12 +101,12 @@ class CustomSalesOrder(SalesOrder):
 			return
 
 		settings_name = frappe.db.get_value(
-			"Air Freight Settings", {"customer": self.customer}, "name"
+			"Air Freight", {"customer": self.customer}, "name"
 		)
 		if not settings_name:
 			return
 
-		settings = frappe.get_doc("Air Freight Settings", settings_name)
+		settings = frappe.get_doc("Air Freight", settings_name)
 		weight = flt(self.custom_chgbl_weight)
 		if weight <= 0:
 			return
@@ -173,12 +173,12 @@ class CustomSalesOrder(SalesOrder):
 			return
 
 		settings_name = frappe.db.get_value(
-			"Sea Freight Settings", {"customer": self.customer}, "name"
+			"Sea Freight", {"customer": self.customer}, "name"
 		)
 		if not settings_name:
 			return
 
-		settings = frappe.get_doc("Sea Freight Settings", settings_name)
+		settings = frappe.get_doc("Sea Freight", settings_name)
 
 		fcl_40 = flt(self.custom_fcl_40_ft20_ft)
 		fcl_20 = flt(self.custom_fcl_40_ft20_ft_2)
@@ -255,14 +255,14 @@ class CustomSalesOrder(SalesOrder):
 			return
 
 		settings_name = frappe.db.get_value(
-			"Sea Import Freight Settings",
+			"Sea Import Freight",
 			{"customer": self.customer, "origin": self.custom_origin},
 			"name",
 		)
 		if not settings_name:
 			return
 
-		settings = frappe.get_doc("Sea Import Freight Settings", settings_name)
+		settings = frappe.get_doc("Sea Import Freight", settings_name)
 
 		fcl_40 = flt(self.custom_fcl_40_ft20_ft)
 		fcl_20 = flt(self.custom_fcl_40_ft20_ft_2)

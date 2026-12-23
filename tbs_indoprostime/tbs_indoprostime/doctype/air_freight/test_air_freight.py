@@ -5,5 +5,5 @@
 from frappe.tests.utils import FrappeTestCase
 
 
-class TestAirFreightSettings(FrappeTestCase):
+class TestAirFreight(FrappeTestCase):
 	pass

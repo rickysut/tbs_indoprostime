@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Team ERP and contributors
 // For license information, please see license.txt
 
-frappe.ui.form.on("Sea Import Freight Settings", {
+frappe.ui.form.on("Sea Import Freight", {
 	refresh(frm) {
 		let fields_to_align = [
 			"customer",

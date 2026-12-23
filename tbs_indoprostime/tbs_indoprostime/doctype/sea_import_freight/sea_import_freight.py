@@ -4,7 +4,7 @@
 from frappe.model.document import Document
 
 
-class SeaImportFreightSettings(Document):
+class SeaImportFreight(Document):
 	def validate(self):
 		if self.customer and self.origin:
 			self.customer_origin = f"{self.customer}-{self.origin}"

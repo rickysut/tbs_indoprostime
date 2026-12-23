@@ -1,82 +1,86 @@
 // Copyright (c) 2026, Team ERP and contributors
 // For license information, please see license.txt
 
-frappe.ui.form.on("Air Freight Settings", {
-    refresh(frm) {
-        let fields_to_align = [
+frappe.ui.form.on("Sea Freight", {
+	refresh(frm) {
+		let fields_to_align = [
 			"customer",
-            "admin_fee",
-            "document_fee",
-            "manifest_fee",
-            "agency_fee",
-            "agency_currency",
-            "handling_min_kg",
-            "handling_greater_kg",
-            "handling_min_price",
-            "handling_greater_price",
-            "box_min_kg",
-            "box_greater_kg",
-            "fuso_min_kg",
-            "fuso_greater_kg",
-            "box_min_price",
-            "box_greater_price",
-            "fuso_min_price",
-            "fuso_greater_price"
-			
-            ];
+			"admin_fee",
+			"pib_edi_fee",
+			"agency_fee",
+			"clearance_fcl_20",
+			"clearance_fcl_40",
+			"clearance_min_cbm",
+			"clearance_add_container",
+			"clearance_greater_than",
+			"clearance_min_cbm_price",
+			"clearance_greater_price",
+			"trucking_fcl_20",
+			"trucking_fcl_40",
+			"box_min_cbm",
+			"box_greater_cbm",
+			"fuso_min_cbm",
+			"fuso_greater_cbm",
+			"box_min_price",
+			"box_greater_price",
+			"fuso_min_price",
+			"fuso_greater_price"
+		];
 
-			setTimeout(() => {
-				apply_horizontal_alignment(frm, fields_to_align);
+		setTimeout(() => {
+			apply_horizontal_alignment(frm, fields_to_align);
 
-				add_input_prefix(frm, "admin_fee", "IDR");
-				add_input_prefix(frm, "document_fee", "IDR");
-				add_input_prefix(frm, "manifest_fee", "IDR");
-				add_input_prefix(frm, "agency_fee", "USD");
+			add_input_suffix(frm, "clearance_fcl_20", "/Cont.");
+			add_input_suffix(frm, "clearance_fcl_40", "/Cont.");
+			add_input_suffix(frm, "clearance_add_container", "/Cont.");
+			add_input_suffix(frm, "trucking_fcl_20", "/Cont.");
+			add_input_suffix(frm, "trucking_fcl_40", "/Cont.");
 
-				add_input_suffix(frm, "handling_min_kg", "Kg");
-				add_input_suffix(frm, "handling_greater_kg", "Kg");
-				add_input_prefix(frm, "handling_min_price", "IDR");
-				add_input_prefix(frm, "handling_greater_price", "IDR");
+			add_input_suffix(frm, "clearance_min_cbm", "Cbm");
+			add_input_suffix(frm, "clearance_greater_than", "Cbm");
 
-				add_input_suffix(frm, "box_min_kg", "Kg");
-				add_input_suffix(frm, "box_greater_kg", "Kg");
-				add_input_prefix(frm, "box_min_price", "IDR");
-				add_input_prefix(frm, "box_greater_price", "IDR");
+			add_input_suffix(frm, "box_min_cbm", "Cbm");
+			add_input_suffix(frm, "box_greater_cbm", "Cbm");
 
-				add_input_suffix(frm, "fuso_min_kg", "Kg");
-				add_input_suffix(frm, "fuso_greater_kg", "Kg");
-				add_input_prefix(frm, "fuso_min_price", "IDR");
-				add_input_prefix(frm, "fuso_greater_price", "IDR");
+			add_input_suffix(frm, "fuso_min_cbm", "Cbm");
+			add_input_suffix(frm, "fuso_greater_cbm", "Cbm");
 
-				apply_horizontal_group(frm, [
-					{ fieldname: "admin_item", width: 20 },
-					{ fieldname: "admin_item_name", width: 80, no_label: true }
-				]);
-				apply_horizontal_group(frm, [
-					{ fieldname: "document_item", width: 20 },
-					{ fieldname: "document_item_name", width: 80, no_label: true }
-				]);
-				apply_horizontal_group(frm, [
-					{ fieldname: "manifest_item", width: 20 },
-					{ fieldname: "manifest_item_name", width: 80, no_label: true }
-				]);
-				apply_horizontal_group(frm, [
-					{ fieldname: "agency_item", width: 20 },
-					{ fieldname: "agency_item_name", width: 80, no_label: true }
-				]);
-				apply_horizontal_group(frm, [
-					{ fieldname: "handling_item", width: 20 },
-					{ fieldname: "handling_item_name", width: 80, no_label: true }
-				]);
-				apply_horizontal_group(frm, [
-					{ fieldname: "trucking_item", width: 20 },
-					{ fieldname: "trucking_item_name", width: 80, no_label: true }
-				]);
-				// apply_horizontal_group(frm, [
-				// 	{ fieldname: "trucking_fuso_item", width: 20 },
-				// 	{ fieldname: "trucking_fuso_item_name", width: 80, no_label: true }
-				// ]);
-			}, 1000);
+			add_input_prefix(frm, "admin_fee", "IDR");
+			add_input_prefix(frm, "pib_edi_fee", "IDR");
+			add_input_prefix(frm, "agency_fee", "IDR");
+			add_input_prefix(frm, "clearance_min_cbm_price", "IDR");
+			add_input_prefix(frm, "clearance_greater_price", "IDR");
+			add_input_prefix(frm, "box_min_price", "IDR");
+			add_input_prefix(frm, "box_greater_price", "IDR");
+			add_input_prefix(frm, "fuso_min_price", "IDR");
+			add_input_prefix(frm, "fuso_greater_price", "IDR");
+
+			apply_horizontal_group(frm, [
+				{ fieldname: "admin_item", width: 20 },
+				{ fieldname: "admin_item_name", width: 80, no_label: true }
+			]);
+
+			apply_horizontal_group(frm, [
+				{ fieldname: "pib_edi_item", width: 20 },
+				{ fieldname: "pib_edi_item_name", width: 80, no_label: true }
+			]);
+
+			apply_horizontal_group(frm, [
+				{ fieldname: "agency_item", width: 20 },
+				{ fieldname: "agency_item_name", width: 80, no_label: true }
+			]);
+
+			apply_horizontal_group(frm, [
+				{ fieldname: "clearance_item", width: 20 },
+				{ fieldname: "clearance_item_name", width: 80, no_label: true }
+			]);
+
+			apply_horizontal_group(frm, [
+				{ fieldname: "trucking_item", width: 20 },
+				{ fieldname: "trucking_item_name", width: 80, no_label: true }
+			]);
+
+		}, 1000);
 	},
 });
 

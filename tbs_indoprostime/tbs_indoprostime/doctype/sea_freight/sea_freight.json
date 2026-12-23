@@ -339,7 +339,7 @@
  "modified": "2026-11-16 21:21:01.224954",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
- "name": "Sea Freight Settings",
+ "name": "Sea Freight",
  "naming_rule": "By \"Naming Series\" field",
  "owner": "Administrator",
  "permissions": [

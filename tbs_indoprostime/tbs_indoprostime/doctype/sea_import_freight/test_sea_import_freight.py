@@ -5,5 +5,5 @@
 from frappe.tests.utils import FrappeTestCase
 
 
-class TestSeaFreightSettings(FrappeTestCase):
+class TestSeaImportFreight(FrappeTestCase):
 	pass
