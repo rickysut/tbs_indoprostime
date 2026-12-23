@@ -1,0 +1,255 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "naming_series:",
+ "creation": "2026-12-23 09:00:00.000000",
+ "default_print_format": "Freight Quotation",
+ "default_view": "List",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "quotation_date",
+  "division",
+  "division_name",
+  "column_break_head",
+  "customer",
+  "customer_name",
+  "attention",
+  "signed_by",
+  "origin",
+  "section_break_subject",
+  "subject",
+  "table_title",
+  "section_break_charges",
+  "charges",
+  "section_break_remarks",
+  "remarks",
+  "status_section",
+  "status",
+  "approved_by",
+  "approved_on",
+  "column_break_status",
+  "settings_doctype",
+  "settings_name"
+ ],
+ "fields": [
+  {
+   "default": "Quo-.YY..MM..###",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Series",
+   "options": "Quo-.YY..MM..###"
+  },
+  {
+   "default": "Today",
+   "fieldname": "quotation_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "division",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Division",
+   "link_filters": "[[\"Division\",\"division_code\",\"in\",[\"AC\",\"SC\",\"SI\"]]]",
+   "options": "Division",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "division.description",
+   "fieldname": "division_name",
+   "fieldtype": "Data",
+   "label": "Division Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_head",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "To (Customer)",
+   "link_filters": "[[\"Business Partner\",\"customer\",\"=\",1]]",
+   "options": "Business Partner",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "customer.partner_name",
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "label": "Customer Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attention",
+   "fieldtype": "Data",
+   "label": "Attention"
+  },
+  {
+   "depends_on": "eval:doc.division==\"SI\"",
+   "description": "Wajib untuk divisi SI; jadi kunci Sea Import Freight (customer + origin).",
+   "fieldname": "origin",
+   "fieldtype": "Data",
+   "label": "Origin",
+   "mandatory_depends_on": "eval:doc.division==\"SI\""
+  },
+  {
+   "fieldname": "section_break_subject",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Dicetak di blok kepala surat, mis. Quotation for FCL Import Charges.",
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Subject",
+   "reqd": 1
+  },
+  {
+   "fieldname": "section_break_charges",
+   "fieldtype": "Section Break",
+   "label": "Charges"
+  },
+  {
+   "fieldname": "charges",
+   "fieldtype": "Table",
+   "label": "Charges",
+   "options": "Freight Quotation Charge",
+   "reqd": 1
+  },
+  {
+   "fieldname": "section_break_remarks",
+   "fieldtype": "Section Break",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Text Editor",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "Status"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "no_copy": 1,
+   "options": "Draft\nApproved\nRejected",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "settings_doctype",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Settings Doctype",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "settings_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Freight Settings",
+   "no_copy": 1,
+   "options": "settings_doctype",
+   "read_only": 1
+  },
+  {
+   "description": "Nama penanda tangan dari pihak IPT pada cetakan. Kosong = nama pembuat dokumen.",
+   "fieldname": "signed_by",
+   "fieldtype": "Data",
+   "label": "Signed By"
+  },
+  {
+   "description": "Judul di atas tabel pada cetakan, mis. IMPORT HANDLING TYPE OF CARGO : FCL (20/40'). Kosong = pakai Subject.",
+   "fieldname": "table_title",
+   "fieldtype": "Data",
+   "label": "Table Title"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-23 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "TBS Indoprostime",
+ "name": "Freight Quotation",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "search_fields": "customer,customer_name,division,status",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer_name",
+ "track_changes": 1
+}

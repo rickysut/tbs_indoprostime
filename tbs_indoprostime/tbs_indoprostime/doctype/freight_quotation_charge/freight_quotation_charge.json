@@ -1,0 +1,117 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-23 09:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "description",
+  "type",
+  "threshold",
+  "currency",
+  "unit_price",
+  "at_cost",
+  "remarks",
+  "section_break_map",
+  "charge_type",
+  "item",
+  "item_name"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "description": "Boleh dikosongkan untuk baris pemisah pada cetakan.",
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Description Of Job"
+  },
+  {
+   "columns": 1,
+   "fieldname": "type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Type"
+  },
+  {
+   "description": "Batas kg / cbm untuk charge bertingkat (Minimum / Above). Kosongkan kalau tidak bertingkat.",
+   "fieldname": "threshold",
+   "fieldtype": "Float",
+   "label": "Batas (kg/cbm)",
+   "precision": "2"
+  },
+  {
+   "columns": 1,
+   "default": "IDR",
+   "fieldname": "currency",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Currency",
+   "options": "IDR\nUSD"
+  },
+  {
+   "columns": 2,
+   "fieldname": "unit_price",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Unit Price",
+   "precision": "2"
+  },
+  {
+   "default": "0",
+   "description": "Dicetak \"At Cost\" pada kolom Unit Price.",
+   "fieldname": "at_cost",
+   "fieldtype": "Check",
+   "label": "At Cost"
+  },
+  {
+   "columns": 2,
+   "fieldname": "remarks",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "section_break_map",
+   "fieldtype": "Section Break",
+   "label": "Mapping ke Freight Settings"
+  },
+  {
+   "columns": 2,
+   "description": "Pilihan mengikuti Division di induk. Kosongkan kalau baris ini hanya untuk cetakan.",
+   "fieldname": "charge_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Charge Type"
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item"
+  },
+  {
+   "fetch_from": "item.item_name",
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-23 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "TBS Indoprostime",
+ "name": "Freight Quotation Charge",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

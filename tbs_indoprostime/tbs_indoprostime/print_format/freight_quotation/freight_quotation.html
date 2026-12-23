@@ -1,0 +1,125 @@
+{%- set rows = doc.get_print_rows() -%}
+{%- set sign = doc.get_print_signature() -%}
+
+<style>
+	/* Ukuran dan warna font dipaksa seragam karena style print bawaan Frappe
+	   memberi ukuran berbeda untuk td, th, p, dan li. */
+	.fq-doc, .fq-doc td, .fq-doc th, .fq-doc div, .fq-doc p, .fq-doc li, .fq-doc ol {
+		font-family: Arial, Helvetica, sans-serif;
+		font-size: 12px;
+		line-height: 1.45;
+		color: #000;
+	}
+	.fq-doc .fq-letterhead { margin-bottom: 18px; }
+	.fq-doc .fq-meta { width: 70%; margin-bottom: 16px; }
+	.fq-doc .fq-meta td { padding: 0 2px; vertical-align: top; }
+	.fq-doc .fq-meta .fq-label { width: 90px; }
+	.fq-doc .fq-meta .fq-sep { width: 12px; }
+	.fq-doc .fq-intro { margin-bottom: 12px; }
+	.fq-doc .fq-subject { font-weight: bold; margin-bottom: 3px; }
+	.fq-doc .fq-lines { width: 100%; border-collapse: collapse; }
+	.fq-doc .fq-lines th, .fq-doc .fq-lines td { border: 1px solid #000; padding: 4px 6px; }
+	.fq-doc .fq-lines th { text-align: center; font-weight: bold; }
+	.fq-doc .fq-lines .fq-type,
+	.fq-doc .fq-lines .fq-price,
+	.fq-doc .fq-lines .fq-remark { text-align: center; white-space: nowrap; }
+	.fq-doc .fq-remarks { margin-top: 14px; }
+	.fq-doc .fq-remarks .fq-title { font-weight: bold; text-decoration: underline; }
+	.fq-doc .fq-remarks ol { margin: 4px 0 0 20px; padding: 0; }
+	.fq-doc .fq-closing { margin-top: 12px; }
+	.fq-doc .fq-sign { width: 100%; margin-top: 28px; }
+	.fq-doc .fq-sign td { width: 50%; vertical-align: top; padding: 0 2px; }
+	.fq-doc .fq-sign .fq-space { height: 72px; }
+	.fq-doc .fq-sign .fq-name { font-weight: bold; }
+</style>
+
+<div class="fq-doc">
+	{%- if letter_head %}
+	<div class="fq-letterhead">{{ letter_head }}</div>
+	{%- endif %}
+
+	<table class="fq-meta">
+		<tr>
+			<td class="fq-label">{{ _("Date") }}</td><td class="fq-sep">:</td>
+			<td>{{ doc.get_formatted("quotation_date") }}</td>
+		</tr>
+		<tr>
+			<td class="fq-label">{{ _("Ref no.") }}</td><td class="fq-sep">:</td>
+			<td>{{ doc.name }}</td>
+		</tr>
+		<tr>
+			<td class="fq-label">{{ _("To") }}</td><td class="fq-sep">:</td>
+			<td>{{ sign.customer }}</td>
+		</tr>
+		{%- if doc.attention %}
+		<tr>
+			<td class="fq-label">{{ _("Attention") }}</td><td class="fq-sep">:</td>
+			<td>{{ doc.attention }}</td>
+		</tr>
+		{%- endif %}
+		<tr>
+			<td class="fq-label">{{ _("Subject") }}</td><td class="fq-sep">:</td>
+			<td>{{ doc.subject }}</td>
+		</tr>
+	</table>
+
+	<div class="fq-intro">
+		{{ _("Dear,") }}<br>
+		{{ _("Herewith we are pleased to offer our best quotation for your kind reference. We do expect to have your consideration and approval for using our best services as below :") }}
+	</div>
+
+	<div class="fq-subject">{{ doc.table_title or doc.subject }}</div>
+
+	<table class="fq-lines">
+		<thead>
+			<tr>
+				<th>{{ _("Description Of Job") }}</th>
+				<th>{{ _("Type") }}</th>
+				<th>{{ _("Unit Price") }}</th>
+				<th>{{ _("Remarks") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for row in rows %}
+			<tr>
+				<td>{{ row.description or "&nbsp;"|safe }}</td>
+				<td class="fq-type">{{ row.type }}</td>
+				<td class="fq-price">{{ row.price }}</td>
+				<td class="fq-remark">{{ row.remarks }}</td>
+			</tr>
+			{%- endfor %}
+		</tbody>
+	</table>
+
+	{%- if doc.remarks %}
+	<div class="fq-remarks">
+		<div class="fq-title">{{ _("Remarks") }} :</div>
+		{{ doc.remarks }}
+	</div>
+	{%- endif %}
+
+	<div class="fq-closing">
+		{{ _("We hope the quotation will meet your requirement, should you require any further information, please do not hesitate to contact us.") }}
+	</div>
+
+	<table class="fq-sign">
+		<tr>
+			<td>
+				{{ _("Accepted and Signed for,") }}<br>
+				<span class="fq-name">{{ sign.customer }}</span>
+			</td>
+			<td>
+				{{ _("Yours faithfully,") }}<br>
+				<span class="fq-name">{{ sign.company }}</span>
+			</td>
+		</tr>
+		<tr>
+			<td class="fq-space"></td>
+			<td class="fq-space"></td>
+		</tr>
+		<tr>
+			<td class="fq-name">{{ sign.customer_signer }}</td>
+			<td class="fq-name">{{ sign.signed_by }}</td>
+		</tr>
+	</table>
+</div>
