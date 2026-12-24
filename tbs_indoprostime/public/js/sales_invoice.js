@@ -108,17 +108,21 @@ function pick_sales_order(frm) {
 				label: __("Sales Order"),
 				reqd: 1,
 				default: frm.doc.custom_customer_order,
-				get_query: () => ({
-					filters: frm.doc.custom_customer_order
-						? { name: frm.doc.custom_customer_order }
+				// Daftar SO disaring di server: selain draft/belum POST/belum VOID,
+				// SO yang semua barisnya sudah terinvoice ikut dibuang, supaya
+				// nomornya tidak sempat dipilih lalu ditolak dengan
+				// "No item of ... is left to invoice".
+				get_query: () =>
+					frm.doc.custom_customer_order
+						? { filters: { name: frm.doc.custom_customer_order } }
 						: {
-								docstatus: 0,
-								custom_posted: ["is", "not set"],
-								custom_voided: ["is", "not set"],
-								company: frm.doc.company,
-								...(frm.doc.customer ? { customer: frm.doc.customer } : {}),
+								query:
+									"tbs_indoprostime.tbs_indoprostime.overrides.sales_invoice.sales_order_query",
+								filters: {
+									company: frm.doc.company,
+									...(frm.doc.customer ? { customer: frm.doc.customer } : {}),
+								},
 						  },
-				}),
 			},
 		],
 		primary_action_label: __("Get Items"),

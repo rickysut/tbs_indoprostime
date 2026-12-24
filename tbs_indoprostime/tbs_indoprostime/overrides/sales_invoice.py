@@ -292,3 +292,90 @@ def get_customer_invoice_candidates(sales_order):
 		for row in source.items
 		if row.name not in used
 	]
+
+
+def get_available_item_count(so_names):
+	"""Jumlah baris per SO yang belum masuk Customer Invoice mana pun.
+
+	Definisi "sudah dipakai" sama dengan get_customer_invoice_candidates:
+	Sales Invoice Item yang docstatus < 2 (draft ikut dihitung).
+	"""
+	if not so_names:
+		return {}
+
+	rows = frappe.db.sql(
+		"""
+		SELECT soi.parent AS so, COUNT(*) AS available
+		FROM `tabSales Order Item` soi
+		LEFT JOIN `tabSales Invoice Item` sii
+			ON sii.so_detail = soi.name AND sii.docstatus < 2
+		WHERE soi.parent IN %(so_names)s
+		  AND sii.name IS NULL
+		GROUP BY soi.parent
+		""",
+		{"so_names": so_names},
+		as_dict=True,
+	)
+	return {row.so: row.available for row in rows}
+
+
+@frappe.whitelist()
+def sales_order_query(
+	doctype,
+	txt,
+	searchfield,
+	start,
+	page_length,
+	filters=None,
+	as_dict=False,
+	reference_doctype=None,
+	ignore_user_permissions=False,
+):
+	"""Link query SO untuk dialog Get Items From di Customer Invoice.
+
+	SO yang semua barisnya sudah terinvoice tidak ditampilkan, supaya user tidak
+	memilih nomor yang ujungnya ditolak dengan "No item of ... is left to invoice".
+	"""
+	frappe.has_permission("Sales Invoice", "create", throw=True)
+	filters = frappe.parse_json(filters) if isinstance(filters, str) else filters or {}
+
+	# Sama dengan get_open_sales_order() di overrides/sales_order.py dan dengan
+	# sales_order_query di utils/purchase_invoice.py: draft, belum POST, belum VOID.
+	so_filters = {
+		"docstatus": 0,
+		"custom_posted": ["is", "not set"],
+		"custom_voided": ["is", "not set"],
+	}
+	for key in ("company", "customer"):
+		if filters.get(key):
+			so_filters[key] = filters[key]
+
+	# Penyaringan "masih ada yang bisa ditagih" harus dilakukan SEBELUM limit,
+	# kalau tidak satu halaman bisa kosong padahal SO lain masih ada.
+	open_names = frappe.get_list(
+		"Sales Order", filters=so_filters, pluck="name", limit_page_length=0
+	)
+	available = get_available_item_count(open_names)
+	if not available:
+		return []
+
+	data = frappe.get_list(
+		"Sales Order",
+		fields=["name", "transaction_date", "customer", "customer_name"],
+		filters={**so_filters, "name": ["in", list(available)]},
+		or_filters=(
+			[["name", "like", f"%{txt}%"], ["customer_name", "like", f"%{txt}%"]] if txt else None
+		),
+		limit_start=start,
+		limit_page_length=page_length,
+		order_by="transaction_date desc, name desc",
+	)
+
+	return [
+		[
+			d.name,
+			f"{d.transaction_date or ''} | {d.customer_name or d.customer or ''}"
+			f" | {available[d.name]} item(s) available",
+		]
+		for d in data
+	]

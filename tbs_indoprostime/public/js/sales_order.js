@@ -557,6 +557,11 @@ frappe.ui.form.on("Sales Order", {
 			} else {
 				frm.set_value("custom_sales", "");
 			}
+
+			// valas header ikut Billing Currency (default_currency) di Customer
+			if (customer_doc.default_currency) {
+				frm.set_value("custom_valas", customer_doc.default_currency);
+			}
 		});
 	},
 

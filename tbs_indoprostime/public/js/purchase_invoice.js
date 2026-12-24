@@ -22,9 +22,46 @@ frappe.ui.form.on("Purchase Invoice", {
 		hide_add_multiple_button(frm);
 		hide_create_purchase_receipt(frm);
 		set_item_query(frm);
+		set_credit_to_query(frm);
+		lock_division_when_items_exist(frm);
+		lock_supplier_when_items_exist(frm);
 		window.tbs_indoprostime?.horizontal_layout?.apply(frm);
 	},
 });
+
+// Division harus bisa dipilih dulu: dialog Get Items From menolak jalan tanpa
+// Division (lihat open_customer_order_dialog), dan query SO-nya memakai nilai itu.
+// Begitu barisnya sudah masuk, field dikunci lagi -- nilainya memang ditentukan
+// SO, bukan user: set_division() di utils/purchase_invoice.py menimpanya dari
+// Sales Order baris pertama setiap kali dokumen divalidasi.
+function lock_division_when_items_exist(frm) {
+	const from_so = (frm.doc.items || []).some((row) => row.custom_customer_order);
+	frm.set_df_property("custom_division", "read_only", from_so ? 1 : 0);
+}
+
+// Akun hutang harus sejalan dengan valas PI. Server menolak akun di luar
+// [valas perusahaan, valas dokumen] (validate_account_currency di
+// accounts_controller.py), tapi query bawaan ERPNext hanya menyaring
+// account_type/company/is_group -- jadi akun IDR tetap bisa dipilih di PI USD dan
+// baru ketahuan saat save. Filter valas ditambahkan di sini.
+function set_credit_to_query(frm) {
+	frm.set_query("credit_to", function (doc) {
+		const company_currency = erpnext.get_currency(doc.company);
+		const valid = [company_currency];
+		if (doc.currency && doc.currency !== company_currency) valid.push(doc.currency);
+
+		// Query sendiri, bukan filter biasa: akun yang account_currency-nya kosong
+		// harus tetap tampil, dan itu tidak bisa diungkapkan dengan satu filter
+		// `in` (lihat payable_account_query di utils/purchase_invoice.py).
+		return {
+			query: "tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice.payable_account_query",
+			filters: {
+				company: doc.company,
+				valid_currency: valid,
+			},
+		};
+	});
+}
 
 // Pengaman kedua untuk Division: baris item normalnya hanya masuk lewat dialog
 // Customer Order (item_code read-only, lihat lock_item_code_in_grid), tapi kalau
@@ -117,14 +154,7 @@ function override_items_add_row(frm) {
 	frm._pi_add_row_overridden = true;
 
 	grid.add_new_row = function () {
-		if (!frm.doc.custom_division) {
-			frappe.msgprint({
-				title: __("Division not selected"),
-				message: __("Please select Division before adding items."),
-				indicator: "orange",
-			});
-			return;
-		}
+		if (!header_ready(frm)) return;
 		open_customer_order_dialog(frm);
 	};
 }
@@ -139,15 +169,52 @@ function lock_item_code_in_grid(frm) {
 	grid.refresh();
 }
 
+// Vendor Invoice baru selalu punya satu baris item kosong bawaan form. Baris itu
+// tidak boleh dihitung sebagai "PI sudah berisi": kalau dihitung, valas PI
+// dianggap sudah terkunci ke mata uang default dan daftar item di dialog ikut
+// tersaring habis.
+function real_item_rows(frm) {
+	return (frm.doc.items || []).filter((row) => row.item_code);
+}
+
+function drop_blank_item_rows(frm) {
+	const kept = real_item_rows(frm);
+	if (kept.length === (frm.doc.items || []).length) return;
+
+	frm.doc.items = kept;
+	frm.doc.items.forEach((row, index) => {
+		row.idx = index + 1;
+	});
+}
+
+// Vendor harus dipilih SEBELUM item ditarik. Bukan soal filter: memilih Supplier
+// menjalankan get_party_details bawaan ERPNext, yang menimpa `currency` dan
+// `conversion_rate` dengan default vendor. Kalau vendor dipilih belakangan, valas
+// PI balik ke default sementara barisnya sudah ikut valas Sales Order -- itu yang
+// memunculkan "Vendor Invoice currency IDR does not match Sales Order line
+// currency USD" saat save.
+function header_ready(frm) {
+	const missing = [];
+	if (!frm.doc.supplier) missing.push(__("Supplier"));
+	if (!frm.doc.custom_division) missing.push(__("Division"));
+	if (!missing.length) return true;
+
+	frappe.msgprint({
+		title: __("Incomplete Header"),
+		message: __("Please select {0} first.", [missing.join(", ")]),
+		indicator: "orange",
+	});
+	return false;
+}
+
+// Vendor dikunci begitu ada baris item: menggantinya di tengah jalan memicu
+// get_party_details lagi dan mereset valas PI.
+function lock_supplier_when_items_exist(frm) {
+	frm.set_df_property("supplier", "read_only", real_item_rows(frm).length ? 1 : 0);
+}
+
 function open_customer_order_dialog(frm) {
-	if (!frm.doc.custom_division) {
-		frappe.msgprint({
-			title: __("Division not selected"),
-			message: __("Please select Division before Get Items From."),
-			indicator: "orange",
-		});
-		return;
-	}
+	if (!header_ready(frm)) return;
 
 	// "SO masih terbuka" ditentukan sales_order_query di server (draft, belum
 	// POST, belum VOID). Dulu di sini ada workflow_state: "To Bill" yang membuat
@@ -155,7 +222,7 @@ function open_customer_order_dialog(frm) {
 	const filters = {
 		custom_division: frm.doc.custom_division,
 	};
-	const existing_so_details = (frm.doc.items || [])
+	const existing_so_details = real_item_rows(frm)
 		.map((row) => row.custom_so_detail)
 		.filter(Boolean);
 
@@ -252,9 +319,23 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 			// PI kosong: valas dan kurs ikut baris yang dipilih, bukan header SO --
 			// app ini menyimpan valas per baris SO. Fieldnya `conversion_rate`;
 			// Purchase Invoice tidak punya `exchange_rate`.
-			if (!(frm.doc.items || []).length) {
+			if (!real_item_rows(frm).length) {
+				// Valas vendor hanya default; yang menentukan utang adalah valas
+				// baris Sales Order. Jadi ikuti baris, tapi beri tahu kalau beda.
+				const party_currency = frm.doc.currency;
 				frappe.model.set_value(frm.doctype, frm.docname, "currency", row_currency);
 				frappe.model.set_value(frm.doctype, frm.docname, "conversion_rate", row_kurs);
+
+				if (party_currency && party_currency !== row_currency) {
+					frappe.msgprint({
+						message: __(
+							"This Vendor Invoice is set to {0}, following the selected Sales Order lines. The default currency of {1} is {2}.",
+							[row_currency, frm.doc.supplier, party_currency]
+						),
+						title: __("Currency Follows Sales Order"),
+						indicator: "blue",
+					});
+				}
 			} else if (frm.doc.currency !== row_currency) {
 				frappe.msgprint({
 					message: __("This Vendor Invoice is in {0}. Items in {1} cannot be mixed in.", [
@@ -266,6 +347,8 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 				});
 				return;
 			}
+
+			drop_blank_item_rows(frm);
 
 			for (const row of rows) {
 				// Cost masuk apa adanya, tanpa konversi: update_sales_order_costs
@@ -296,6 +379,8 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 			}
 
 			frm.refresh_field("items");
+			lock_division_when_items_exist(frm);
+			lock_supplier_when_items_exist(frm);
 
 			// Trigger recalculation of parent totals
 			frm.dirty();
@@ -328,9 +413,9 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 							// Valas PI mengunci pilihan begitu PI sudah berisi item;
 							// PI yang masih kosong boleh melihat semua valas lalu
 							// mengikuti baris yang dipilih.
-							const pi_currency = (frm.doc.items || []).length ? frm.doc.currency : null;
+							const pi_currency = real_item_rows(frm).length ? frm.doc.currency : null;
 
-							const rows = so.items
+							const unused = so.items
 								.filter((row) => !used.has(row.name))
 								.map((row) => ({
 									so_detail: row.name,
@@ -345,8 +430,29 @@ function show_customer_order_dialog(frm, filters, existing_so_details) {
 										row.custom_valas || so.custom_valas || so.currency || "IDR",
 									kurs: flt(row.custom_kurs) || flt(so.custom_kurs) || 1,
 									__checked: 0,
-								}))
-								.filter((row) => !pi_currency || row.currency === pi_currency);
+								}));
+
+							const rows = unused.filter(
+								(row) => !pi_currency || row.currency === pi_currency
+							);
+
+							// Jangan diam-diam "No Data": SO-nya memang masih punya
+							// baris, yang membuangnya adalah filter valas.
+							if (unused.length && !rows.length) {
+								frappe.msgprint({
+									message: __(
+										"This Vendor Invoice is in {0}, while the remaining items of {1} are in {2}.",
+										[
+											frm.doc.currency,
+											so_name,
+											[...new Set(unused.map((row) => row.currency))].join(", "),
+										]
+									),
+									title: __("Currency Does Not Match"),
+									indicator: "orange",
+								});
+							}
+
 							d.fields_dict.items.df.data = rows;
 							d.fields_dict.items.grid.refresh();
 						},

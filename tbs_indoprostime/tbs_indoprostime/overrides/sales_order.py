@@ -515,10 +515,17 @@ class CustomSalesOrder(SalesOrder):
 		A warning only, never a block, same as FoxPro m_hawb.Valid.
 		MAWB/MBL is deliberately not checked: one master legitimately covers
 		many house bills.
+
+		Dicek hanya saat nomornya baru diisi/diubah (FoxPro m_hawb.Valid jalan
+		saat field berubah), supaya edit lain -- misalnya update cost -- tidak
+		memunculkan peringatan yang sama berulang kali.
 		"""
+		before = self.get_doc_before_save()
 		for fieldname, label in (("custom_hawb", "HAWB"), ("custom_hbl", "HBL")):
 			value = (self.get(fieldname) or "").strip()
 			if not value:
+				continue
+			if before and (before.get(fieldname) or "").strip() == value:
 				continue
 
 			other = frappe.db.get_value(

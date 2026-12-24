@@ -67,28 +67,65 @@ def sales_order_query(
 		"custom_voided": ["is", "not set"],
 	}
 
+	# Penyaringan "masih ada item yang bisa ditarik" dilakukan SEBELUM limit.
+	# Kalau sesudah, satu halaman bisa tampil kosong padahal SO lain di halaman
+	# berikutnya masih punya sisa.
+	open_names = frappe.get_list(
+		"Sales Order", filters=so_filters, pluck="name", limit_page_length=0
+	)
+	available = get_available_item_count(open_names)
+	if not available:
+		return []
+
 	data = frappe.get_list(
 		"Sales Order",
 		fields=["name", "transaction_date", "customer", "customer_name"],
-		filters=so_filters,
+		filters={**so_filters, "name": ["in", list(available)]},
+		or_filters=(
+			[["name", "like", f"%{txt}%"], ["customer_name", "like", f"%{txt}%"]] if txt else None
+		),
 		limit_start=start,
 		limit_page_length=page_length,
 		order_by="transaction_date desc, name desc",
 	)
 
-	result = []
-	for d in data:
-		total = frappe.db.count("Sales Order Item", {"parent": d.name})
-		used = len(get_used_so_item_details(d.name))
-		available = total - used
-		if available <= 0:
-			continue
-		result.append([
+	return [
+		[
 			d.name,
-			f"{d.transaction_date or ''} | {d.customer_name or d.customer or ''} | {available} item(s) available",
-		])
+			f"{d.transaction_date or ''} | {d.customer_name or d.customer or ''}"
+			f" | {available[d.name]} item(s) available",
+		]
+		for d in data
+	]
 
-	return result
+
+def get_available_item_count(so_names):
+	"""Jumlah baris per SO yang belum dipakai Vendor Invoice / TR / PV.
+
+	Definisi "sudah dipakai" sama dengan get_used_so_item_details, hanya
+	dikerjakan sekaligus untuk banyak SO supaya tidak ada query di dalam loop.
+	"""
+	if not so_names:
+		return {}
+
+	rows = frappe.db.sql(
+		"""
+		SELECT soi.parent AS so, COUNT(*) AS available
+		FROM `tabSales Order Item` soi
+		LEFT JOIN `tabPurchase Invoice Item` pi_item
+			ON pi_item.custom_so_detail = soi.name
+			AND pi_item.custom_customer_order = soi.parent
+			AND pi_item.docstatus != 2
+		WHERE soi.parent IN %(so_names)s
+		  AND pi_item.name IS NULL
+		  AND IFNULL(soi.custom_ntr, '') = ''
+		  AND IFNULL(soi.custom_pv_no, '') = ''
+		GROUP BY soi.parent
+		""",
+		{"so_names": so_names},
+		as_dict=True,
+	)
+	return {row.so: row.available for row in rows}
 
 
 @frappe.whitelist()
@@ -484,3 +521,51 @@ def set_pph_amount(doc, method=None):
 	nilainya ikut masuk `net_total` dan tidak membuat baris pajak apa pun.
 	"""
 	doc.custom_pph_amount = sum(flt(item.amount) for item in doc.items if item.custom_pph)
+
+
+@frappe.whitelist()
+def payable_account_query(
+	doctype,
+	txt,
+	searchfield,
+	start,
+	page_length,
+	filters=None,
+	as_dict=False,
+	reference_doctype=None,
+	ignore_user_permissions=False,
+):
+	"""Akun hutang yang valasnya diterima server untuk Vendor Invoice ini.
+
+	validate_account_currency (accounts_controller.py) hanya menerima akun ber-valas
+	valas perusahaan atau valas dokumen. Akun yang account_currency-nya kosong ikut
+	ditampilkan: get_account_currency (account.py:483) menganggapnya valas
+	perusahaan, jadi selalu lolos -- dan filter `in` biasa akan membuangnya.
+	"""
+	filters = frappe.parse_json(filters) if isinstance(filters, str) else filters or {}
+	valid_currency = [c for c in (filters.get("valid_currency") or []) if c]
+
+	account_filters = {
+		"account_type": "Payable",
+		"is_group": 0,
+	}
+	if filters.get("company"):
+		account_filters["company"] = filters["company"]
+	if txt:
+		account_filters["name"] = ["like", f"%{txt}%"]
+
+	return frappe.get_list(
+		"Account",
+		fields=["name", "account_currency"],
+		filters=account_filters,
+		or_filters=[
+			["account_currency", "in", valid_currency],
+			["account_currency", "is", "not set"],
+		]
+		if valid_currency
+		else None,
+		limit_start=start,
+		limit_page_length=page_length,
+		order_by="name",
+		as_list=True,
+	)
