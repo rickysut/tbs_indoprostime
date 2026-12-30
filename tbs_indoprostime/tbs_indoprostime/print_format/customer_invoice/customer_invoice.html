@@ -33,6 +33,7 @@
 	}
 	.ci-print { font-size: 9.5pt; }
 	.ci-print td, .ci-print th { padding: 1px 6px !important; line-height: 1.4 !important; }
+	.ci-letterhead { margin-bottom: 10px; }
 	.ci-title {
 		text-align: center;
 		font-family: "Times New Roman", "Liberation Serif", Times, serif !important;
@@ -90,6 +91,12 @@
 </style>
 
 <div class="ci-print">
+	{#- Print format Jinja tidak otomatis mencetak kop: standard.html yang
+	    memanggil add_header(), bukan templat sendiri. -#}
+	{%- if letter_head and not no_letterhead %}
+	<div class="ci-letterhead">{{ letter_head }}</div>
+	{%- endif %}
+
 	<div class="ci-title">{{ _("INVOICE") }}</div>
 
 	<table class="ci-top">
