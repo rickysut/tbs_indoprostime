@@ -790,25 +790,6 @@
   "sort_order": 1
  },
  {
-  "action": "Route",
-  "allowed_roles": [],
-  "badge": null,
-  "badge_color": "#FFFFFF",
-  "docstatus": 0,
-  "doctype": "Sidebar Menu",
-  "icon": null,
-  "is_group": 0,
-  "is_visible": 1,
-  "link_doctype": null,
-  "menu_label": "Invoice Sementara",
-  "modified": "2026-12-30 09:30:00.000000",
-  "name": "Invoice Sementara",
-  "old_parent": "Invoicing",
-  "parent_sidebar_menu": "Invoicing",
-  "route_or_link": "/app/sales-invoice?status=Draft",
-  "sort_order": 2
- },
- {
   "action": "Link",
   "allowed_roles": [],
   "badge": null,
@@ -825,7 +806,7 @@
   "old_parent": "Invoicing",
   "parent_sidebar_menu": "Invoicing",
   "route_or_link": "Purchase Invoice",
-  "sort_order": 3
+  "sort_order": 2
  },
  {
   "action": "Link",
@@ -844,7 +825,7 @@
   "old_parent": "Invoicing",
   "parent_sidebar_menu": "Invoicing",
   "route_or_link": "Tanda Terima Faktur",
-  "sort_order": 4
+  "sort_order": 3
  },
  {
   "action": "Link",
@@ -863,7 +844,7 @@
   "old_parent": "Invoicing",
   "parent_sidebar_menu": "Invoicing",
   "route_or_link": "SKB Invoice",
-  "sort_order": 5
+  "sort_order": 4
  },
  {
   "action": "Route",
