@@ -161,6 +161,17 @@ frappe.ui.form.on("Sales Order", {
 			frm.remove_custom_button(__('Quotation'), __('Get Items From'));
 			frm.remove_custom_button(__('Quotation'), __('Get items from'));
 			frm.remove_custom_button(__('Quotation'), __('Get Items from'));
+
+			// Penggantinya: Freight Quotation milik app ini. Harus dipasang
+			// setelah penghapusan di atas, karena page.js menolak dua tombol
+			// dengan label sama di satu group.
+			if (frm.doc.docstatus === 0 && !frm.doc.custom_voided) {
+				frm.add_custom_button(
+					__("Quotation"),
+					() => get_items_from_quotation(frm),
+					__("Get Items From")
+				);
+			}
 		}, 1200);
 
 		if (frm.is_new()) {
@@ -752,6 +763,185 @@ function fetch_item_tax_flags(frm, cdt, cdn) {
 		frappe.model.set_value(cdt, cdn, "custom_taxable", cint(r.custom_taxable));
 		frappe.model.set_value(cdt, cdn, "custom_reimbust", cint(r.custom_reimbust));
 	});
+}
+
+// Get Items From > Quotation. Memakai Freight Quotation milik app ini; tombol
+// Quotation bawaan ERPNext dibuang di refresh(). Division dan Customer harus
+// sudah terisi karena keduanya jadi filter daftar quotation.
+function get_items_from_quotation(frm) {
+	if (!frm.doc.custom_division || !frm.doc.customer) {
+		frappe.msgprint({
+			title: __("Warning"),
+			indicator: "orange",
+			message: __("Please select Division and Customer first."),
+		});
+		return;
+	}
+
+	let candidates = [];
+	let loaded_for = null;
+
+	const render_notes = (dialog, skipped) => {
+		const wrapper = dialog.fields_dict.notes.$wrapper;
+		if (!skipped || !skipped.length) {
+			wrapper.empty();
+			return;
+		}
+
+		const rows = skipped
+			.map(
+				(row) =>
+					`<li>${frappe.utils.escape_html(row.description || "")} &mdash; ${frappe.utils.escape_html(
+						row.reason || ""
+					)}</li>`
+			)
+			.join("");
+		wrapper.html(
+			`<div class="text-muted small"><b>${__("Not available")}:</b><ul>${rows}</ul></div>`
+		);
+	};
+
+	const render_charges = (dialog, rows) => {
+		const wrapper = dialog.fields_dict.charges.$wrapper;
+		candidates = rows || [];
+		wrapper.empty();
+
+		if (!candidates.length) return;
+
+		const body = candidates
+			.map(
+				(row) => `<tr>
+					<td><input type="checkbox" class="tbs-charge" data-key="${row.key}" checked></td>
+					<td>${frappe.utils.escape_html(row.description || "")}</td>
+					<td>${frappe.utils.escape_html(row.item_code)}</td>
+					<td class="text-right">${row.currency} ${format_number(row.rate, null, 2)}</td>
+				</tr>`
+			)
+			.join("");
+
+		wrapper.html(`<div style="max-height: 50vh; overflow: auto">
+			<table class="table table-bordered" style="margin: 0">
+				<thead><tr>
+					<th style="width: 30px"><input type="checkbox" class="tbs-check-all" checked></th>
+					<th>${__("Description")}</th>
+					<th style="width: 220px">${__("Item")}</th>
+					<th style="width: 130px" class="text-right">${__("Rate")}</th>
+				</tr></thead>
+				<tbody>${body}</tbody>
+			</table>
+		</div>`);
+
+		wrapper.find(".tbs-check-all").on("change", function () {
+			wrapper.find(".tbs-charge").prop("checked", $(this).prop("checked"));
+		});
+	};
+
+	const load_charges = (dialog) => {
+		const quotation = dialog.get_value("quotation");
+
+		// onchange Link terpanggil dua kali untuk satu pilihan; tanpa penjaga ini
+		// daftar charges diambil dua kali dan pesannya ikut dobel.
+		if (quotation === loaded_for) return;
+		loaded_for = quotation;
+
+		dialog.fields_dict.notes.$wrapper.empty();
+
+		if (!quotation) {
+			render_charges(dialog, []);
+			return;
+		}
+
+		frappe.call({
+			method: "tbs_indoprostime.tbs_indoprostime.doctype.freight_quotation.freight_quotation.get_sales_order_charges",
+			args: { quotation: quotation, sales_order: frm.doc },
+			freeze: true,
+			callback: (r) => {
+				if (!r.message) return;
+
+				render_charges(dialog, r.message.rows);
+				render_notes(dialog, r.message.skipped);
+
+				if (!candidates.length) {
+					frappe.msgprint(__("No charge in this quotation can be used as an item."));
+				}
+			},
+		});
+	};
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Get Items From Quotation"),
+		size: "large",
+		fields: [
+			{
+				fieldname: "quotation",
+				fieldtype: "Link",
+				label: __("Freight Quotation"),
+				options: "Freight Quotation",
+				reqd: 1,
+				get_query: () => ({
+					filters: {
+						division: frm.doc.custom_division,
+						customer: frm.doc.customer,
+						status: "Approved",
+					},
+				}),
+				onchange: () => load_charges(dialog),
+			},
+			{ fieldname: "charges", fieldtype: "HTML", label: __("Charges") },
+			{ fieldname: "notes", fieldtype: "HTML" },
+		],
+		primary_action_label: __("Add Items"),
+		primary_action: () => {
+			const wrapper = dialog.fields_dict.charges.$wrapper;
+			const picked = candidates.filter((row) =>
+				wrapper.find(`.tbs-charge[data-key="${row.key}"]`).prop("checked")
+			);
+
+			if (!picked.length) {
+				frappe.show_alert({
+					message: __("Please select at least one charge."),
+					indicator: "orange",
+				});
+				return;
+			}
+
+			const quotation = dialog.get_value("quotation");
+			dialog.hide();
+
+			picked.forEach((row) => {
+				const child = frm.add_child("items", {
+					item_code: row.item_code,
+					item_name: row.item_name,
+					description: row.description,
+					qty: 1,
+					uom: row.uom,
+					stock_uom: row.uom,
+					conversion_factor: 1,
+					rate: row.rate,
+					price_list_rate: row.rate,
+					amount: row.rate,
+					custom_cost: 0,
+					custom_total_cost: 0,
+					custom_valas: row.currency,
+					custom_taxable: row.taxable,
+					custom_reimbust: row.reimbust,
+				});
+				fetch_row_kurs(frm, child.doctype, child.name);
+			});
+
+			frm.refresh_field("items");
+			frm.cscript?.calculate_taxes_and_totals?.();
+			if (!frm.doc.custom_quotation_no) {
+				frm.set_value("custom_quotation_no", quotation);
+			}
+			frappe.show_alert({
+				message: __("{0} item added from {1}", [picked.length, quotation]),
+				indicator: "green",
+			});
+		},
+	});
+
+	dialog.show();
 }
 
 // Row currency changed: fill buying & selling rate with the default rate from the API

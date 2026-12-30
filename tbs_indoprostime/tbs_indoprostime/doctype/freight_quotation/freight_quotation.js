@@ -17,6 +17,10 @@ frappe.ui.form.on("Freight Quotation", {
 		apply_division_config(frm);
 		set_read_only(frm);
 
+		if (frm.is_new()) {
+			add_duplicate_from(frm);
+		}
+
 		if (frm.is_new() || frm.doc.status !== "Draft") return;
 
 		frm.add_custom_button(__("Approve by Customer"), () => approve(frm)).addClass(
@@ -29,6 +33,47 @@ frappe.ui.form.on("Freight Quotation", {
 		apply_division_config(frm, true);
 	},
 });
+
+// Salin isi quotation lama ke dokumen baru ini. Dibatasi sesama division karena
+// Charge Type dan daftar Item-nya beda per divisi.
+function add_duplicate_from(frm) {
+	frm.add_custom_button(__("Duplicate From"), () => {
+		if (!frm.doc.division) {
+			frappe.msgprint({
+				title: __("Warning"),
+				indicator: "orange",
+				message: __("Please select Division before Duplicate From."),
+			});
+			return;
+		}
+
+		const d = new frappe.ui.Dialog({
+			title: __("Duplicate From Freight Quotation"),
+			fields: [
+				{
+					fieldname: "source",
+					fieldtype: "Link",
+					label: __("Freight Quotation"),
+					options: "Freight Quotation",
+					reqd: 1,
+					get_query: () => ({ filters: { division: frm.doc.division } }),
+				},
+			],
+			primary_action_label: __("Duplicate"),
+			primary_action({ source }) {
+				d.hide();
+				frappe.model.with_doc("Freight Quotation", source, () => {
+					const src = frappe.model.get_doc("Freight Quotation", source);
+					const copy = frappe.model.copy_doc(src);
+					// status, approved_by/on dan settings_* sudah no_copy di DocType.
+					copy.quotation_date = frappe.datetime.get_today();
+					frappe.set_route("Form", "Freight Quotation", copy.name);
+				});
+			},
+		});
+		d.show();
+	});
+}
 
 // Charge Type isinya beda per divisi, jadi option-nya diisi dari server.
 // Remarks hanya ditimpa kalau masih kosong atau masih berisi teks bawaan,
@@ -45,6 +90,7 @@ function apply_division_config(frm, reset_remarks = false) {
 		callback(r) {
 			const config = r.message || {};
 			set_charge_type_options(frm, config.charge_types || []);
+			frm._charge_currency = config.charge_currency || {};
 
 			if (!reset_remarks) return;
 
@@ -58,6 +104,19 @@ function apply_division_config(frm, reset_remarks = false) {
 		},
 	});
 }
+
+// Freight Settings menyimpan tarif dalam valas tetap per charge (lihat
+// SETTINGS_CURRENCY di freight_quotation.py). Valasnya diisikan di sini supaya
+// user tidak kena throw saat menyimpan.
+frappe.ui.form.on("Freight Quotation Charge", {
+	charge_type(frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		const currency = (frm._charge_currency || {})[row.charge_type];
+		if (currency && row.currency !== currency) {
+			frappe.model.set_value(cdt, cdn, "currency", currency);
+		}
+	},
+});
 
 function set_charge_type_options(frm, charge_types) {
 	frm.fields_dict.charges.grid.update_docfield_property(

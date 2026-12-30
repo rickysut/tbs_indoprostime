@@ -134,6 +134,32 @@ CHARGE_MAP = {
 	},
 }
 
+# Charge bertingkat: baris "Minimum" dan "Above" memakai Item yang sama dan jadi
+# satu baris Sales Order. Nilainya dihitung dari berat / volume di order itu,
+# memakai rumus yang sama dengan tombol Update Rate di Sales Order:
+#   pemicu <= batas  -> harga minimum
+#   pemicu >  batas  -> (pemicu - batas) * harga above + harga minimum
+#   (charge Minimum, charge Above, field pemicu di Sales Order)
+TIERED_CHARGES = {
+	"AC": [
+		("Handling Minimum", "Handling Above", "custom_chgbl_weight"),
+		("Trucking Minimum", "Trucking Above", "custom_chgbl_weight"),
+	],
+	"SC": [
+		("Clearance LCL Minimum", "Clearance LCL Above", "custom_fcllcl_vol"),
+		("Trucking Box Minimum", "Trucking Box Above", "custom_fcllcl_vol"),
+		("Trucking Fuso Minimum", "Trucking Fuso Above", "custom_fcllcl_vol"),
+	],
+}
+
+# Freight Settings tidak punya kolom valas, jadi angkanya harus ditulis dalam
+# valas yang diharapkan tombol Update Rate di Sales Order
+# (overrides/sales_order.py): AC dan SC rupiah, SI semuanya USD, kecuali
+# Agency Fee AC yang di sana dikali kurs. Baris quotation dengan valas lain
+# ditolak supaya rate card tidak terisi angka salah valas.
+SETTINGS_CURRENCY = {"AC": "IDR", "SC": "IDR", "SI": "USD"}
+CHARGE_CURRENCY = {("AC", "Agency Fee"): "USD"}
+
 # Teks bawaan kolom Remarks, mengikuti surat yang dipakai sekarang. User bebas
 # mengubahnya per quotation; yang di sini hanya isian awal saat Division dipilih.
 DEFAULT_REMARKS = {
@@ -175,6 +201,11 @@ DEFAULT_REMARKS = {
 # Nama perusahaan di blok tanda tangan cetakan. Tidak diambil dari DocType
 # Company karena ejaan di surat berbeda ("Indo Prostime" -> "INDOPROSTIME").
 COMPANY_PRINT_NAME = "PT. INDOPROSTIME TRANSPORT"
+
+
+def charge_currency(division, charge_type):
+	"""Valas yang harus dipakai baris quotation untuk charge_type itu."""
+	return CHARGE_CURRENCY.get((division, charge_type), SETTINGS_CURRENCY[division])
 
 
 class FreightQuotation(Document):
@@ -227,6 +258,16 @@ class FreightQuotation(Document):
 				frappe.throw(
 					_("Baris {0}: baris At Cost tidak punya tarif, kosongkan Charge Type-nya.").format(
 						row.idx
+					)
+				)
+
+			expected = charge_currency(self.division, row.charge_type)
+			if (row.currency or "IDR") != expected:
+				frappe.throw(
+					_(
+						"Baris {0}: Charge Type {1} harus dalam {2}, karena {3} menyimpan tarifnya dalam {2}."
+					).format(
+						row.idx, row.charge_type, expected, CHARGE_MAP[self.division]["settings"]
 					)
 				)
 
@@ -313,6 +354,11 @@ def get_division_config(division):
 	config = CHARGE_MAP.get(division)
 	return {
 		"charge_types": sorted(config["charges"]) if config else [],
+		"charge_currency": (
+			{charge: charge_currency(division, charge) for charge in config["charges"]}
+			if config
+			else {}
+		),
 		"settings_doctype": config["settings"] if config else None,
 		"default_remarks": DEFAULT_REMARKS.get(division, ""),
 		"all_default_remarks": list(DEFAULT_REMARKS.values()),
@@ -327,6 +373,18 @@ def approve(name, update_settings=0):
 
 	if doc.status != "Draft":
 		frappe.throw(_("Freight Quotation {0} sudah {1}.").format(doc.name, _(doc.status)))
+
+	# Item dipakai saat charge ditarik jadi baris Sales Order, dan hanya baris
+	# ber-Charge Type yang ikut ditarik. Dicek di sini, bukan di validate(),
+	# supaya draft boleh disimpan setengah jadi; setelah Approved quotation jadi
+	# read-only dan Item tidak bisa ditambahkan lagi.
+	missing = [str(row.idx) for row in doc.charges if row.charge_type and not row.at_cost and not row.item]
+	if missing:
+		frappe.throw(
+			_(
+				"Baris {0}: kolom Item wajib diisi sebelum approve, karena dipakai saat ditarik ke Sales Order."
+			).format(", ".join(missing))
+		)
 
 	settings_doctype = None
 	settings_name = None
@@ -366,3 +424,149 @@ def reject(name):
 	log_audit("Freight Quotation", doc.name, "REJECT")
 
 	return {"status": "Rejected"}
+
+
+@frappe.whitelist()
+def get_sales_order_charges(quotation, sales_order):
+	"""Baris Charges yang bisa dipakai sebagai baris Sales Order.
+
+	Dipanggil tombol Get Items From > Quotation di Sales Order. Division dan
+	Customer sudah dipaksa terisi di form; dicek ulang di sini supaya pemanggilan
+	lewat API tidak bisa menarik quotation milik customer/divisi lain.
+	"""
+	so = frappe.parse_json(sales_order) or {}
+
+	doc = frappe.get_doc("Freight Quotation", quotation)
+	doc.check_permission("read")
+
+	if doc.status != "Approved":
+		frappe.throw(_("Freight Quotation {0} belum Approved.").format(doc.name))
+
+	if doc.division != so.get("custom_division"):
+		frappe.throw(
+			_("Freight Quotation {0} untuk Division {1}, bukan {2}.").format(
+				doc.name, doc.division, so.get("custom_division") or "-"
+			)
+		)
+
+	if doc.customer != so.get("customer"):
+		frappe.throw(
+			_("Freight Quotation {0} untuk Customer {1}, bukan {2}.").format(
+				doc.name, doc.customer, so.get("customer") or "-"
+			)
+		)
+
+	rows = []
+	skipped = []
+	blocked = []
+	used = set()
+
+	for row, pair_row, driver_field in _tiered_pairs(doc):
+		used.update({row.idx, pair_row.idx})
+
+		if not row.item:
+			skipped.append({"description": row.description, "reason": _("Tanpa Item")})
+			continue
+
+		driver = flt(so.get(driver_field))
+		if driver <= 0:
+			label = frappe.get_meta("Sales Order").get_label(driver_field)
+			blocked.append({"description": row.description, "reason": _("Isi {0} dulu").format(_(label))})
+			continue
+
+		threshold = flt(row.threshold)
+		if driver <= threshold:
+			amount = flt(row.unit_price)
+			description = row.description
+		else:
+			amount = (driver - threshold) * flt(pair_row.unit_price) + flt(row.unit_price)
+			description = (
+				f"{row.description} ({driver:,.0f}-{threshold:,.0f})"
+				f" x {flt(pair_row.unit_price):,.0f} + {flt(row.unit_price):,.0f}"
+			)
+
+		rows.append(_charge_row(row, description, amount))
+
+	for row in doc.charges:
+		if row.idx in used:
+			continue
+
+		if row.at_cost:
+			skipped.append({"description": row.description, "reason": _("At Cost")})
+			continue
+
+		if not flt(row.unit_price):
+			skipped.append({"description": row.description, "reason": _("Tanpa tarif")})
+			continue
+
+		if not row.item:
+			skipped.append({"description": row.description, "reason": _("Tanpa Item")})
+			continue
+
+		rows.append(_charge_row(row, row.description, flt(row.unit_price)))
+
+	rows.sort(key=lambda r: r["idx"])
+	_fill_item_details(rows, skipped)
+
+	return {"rows": rows, "skipped": skipped + blocked}
+
+
+def _tiered_pairs(doc):
+	"""(baris Minimum, baris Above, field pemicu) untuk charge bertingkat divisi ini."""
+	by_charge_type = {}
+	for row in doc.charges:
+		if row.charge_type:
+			by_charge_type.setdefault(row.charge_type, row)
+
+	pairs = []
+	for min_type, above_type, driver_field in TIERED_CHARGES.get(doc.division, []):
+		min_row = by_charge_type.get(min_type)
+		above_row = by_charge_type.get(above_type)
+		if min_row and above_row:
+			pairs.append((min_row, above_row, driver_field))
+
+	return pairs
+
+
+def _charge_row(row, description, amount):
+	return {
+		"key": str(row.idx),
+		"idx": row.idx,
+		"item_code": row.item,
+		"item_name": row.item_name,
+		"description": description,
+		"rate": flt(amount),
+		"currency": row.currency or "IDR",
+	}
+
+
+def _fill_item_details(rows, skipped):
+	"""Ambil item_name, UOM dan flag pajak dari Item master, seperti baris yang
+	ditambah lewat grid. Item yang sudah tidak ada dibuang dari pilihan."""
+	item_codes = list({row["item_code"] for row in rows})
+	if not item_codes:
+		return
+
+	items = {
+		item.name: item
+		for item in frappe.get_all(
+			"Item",
+			filters={"name": ("in", item_codes)},
+			fields=["name", "item_name", "stock_uom", "custom_taxable", "custom_reimbust"],
+		)
+	}
+
+	for row in list(rows):
+		item = items.get(row["item_code"])
+		if not item:
+			rows.remove(row)
+			skipped.append({
+				"description": row["description"],
+				"reason": _("Item {0} tidak ada").format(row["item_code"]),
+			})
+			continue
+
+		row["item_name"] = item.item_name
+		row["uom"] = item.stock_uom or "Unit"
+		row["taxable"] = cint(item.custom_taxable)
+		row["reimbust"] = cint(item.custom_reimbust)
