@@ -1,0 +1,136 @@
+{#-
+	Cetakan TR, mengikuti kertas FoxPro (ftrprint.scx): tanpa garis kolom,
+	nomor berbentuk "TR / Divisi / Cabang", tanggal dd/MM/yyyy, dan empat
+	kotak tanda tangan di bawah.
+-#}
+{%- macro d(value) -%}
+	{%- if value %}{{ frappe.utils.formatdate(value, "dd/MM/yyyy") }}{% endif -%}
+{%- endmacro -%}
+{#- SO No. di kertas lama tanpa awalan divisi, Job No. memakainya -#}
+{%- set so_no = doc.sales_order.split("-")[-1] if doc.sales_order else "" -%}
+
+<style>
+	.tr-print { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000; }
+	.tr-print h3, .tr-print h4 { margin: 0; }
+	.tr-print h4 { text-transform: uppercase; }
+	.tr-meta { width: 100%; border-collapse: collapse; margin-top: 10px; }
+	.tr-meta td { padding: 1px 3px; vertical-align: top; }
+	.tr-meta .label { width: 62px; white-space: nowrap; }
+	.tr-meta .label-r { width: 92px; white-space: nowrap; padding-left: 24px; }
+	.tr-meta .sep { width: 8px; }
+	.tr-lines { width: 100%; border-collapse: collapse; margin-top: 14px; }
+	.tr-lines th { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 3px; text-align: left; }
+	.tr-lines td { padding: 2px 3px; vertical-align: top; }
+	.tr-lines .num { text-align: right; white-space: nowrap; }
+	.tr-lines .cur { text-align: center; width: 56px; }
+	.tr-lines .idx { width: 34px; }
+	.tr-lines .so { width: 90px; }
+	.tr-lines .job { width: 110px; }
+	.tr-lines .total td { border-top: 1px solid #000; padding-top: 4px; }
+	.tr-sign { width: 100%; border-collapse: collapse; margin-top: 26px; border-top: 1px solid #000; }
+	.tr-sign td { text-align: center; padding-top: 12px; font-weight: bold; }
+	.tr-sign .name { padding-top: 52px; font-weight: normal; }
+	.tr-void { text-align: center; margin-top: 8px; font-weight: bold; }
+</style>
+
+<div class="tr-print">
+	<h3>{{ _("TEMPORARY RECEIPT") }}</h3>
+	<h4>{{ doc.company or "" }}</h4>
+
+	<table class="tr-meta">
+		<tr>
+			<td class="label">{{ _("Number") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.name }} / {{ doc.division or "" }} / {{ doc.branch or "" }}</td>
+			<td class="label-r">{{ _("MAWB/MBL") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.mawb or "" }}</td>
+		</tr>
+		<tr>
+			<td class="label">{{ _("Date") }}</td>
+			<td class="sep">:</td>
+			<td>{{ d(doc.transaction_date) }}</td>
+			<td class="label-r">{{ _("HAWB/HBL") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.hawb or "" }}</td>
+		</tr>
+		<tr>
+			<td class="label">{{ _("Staff") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.staff_name or doc.staff or "" }}</td>
+			<td class="label-r">{{ _("Consignee") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.consignee or "" }}</td>
+		</tr>
+		<tr>
+			<td class="label">{{ _("Paid") }}</td>
+			<td class="sep">:</td>
+			<td>{{ d(doc.paid_date) }}</td>
+			<td class="label-r">{{ _("ETA") }}</td>
+			<td class="sep">:</td>
+			<td>{{ d(doc.eta) }}</td>
+		</tr>
+		<tr>
+			<td class="label">{{ _("Printed") }}</td>
+			<td class="sep">:</td>
+			<td>{{ d(doc.printed_date) }}</td>
+			<td class="label-r">{{ _("Flight/Vessel") }}</td>
+			<td class="sep">:</td>
+			<td>{{ doc.vessel or "" }}</td>
+		</tr>
+	</table>
+
+	<table class="tr-lines">
+		<thead>
+			<tr>
+				<th class="idx">{{ _("No.") }}</th>
+				<th class="so">{{ _("SO No.") }}</th>
+				<th class="job">{{ _("JOB No.") }}</th>
+				<th>{{ _("Description") }}</th>
+				<th class="cur">{{ _("Valas") }}</th>
+				<th class="num">{{ _("TR Cost") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for row in doc.items %}
+			<tr>
+				<td class="idx">{{ "%03d" | format(row.idx) }}</td>
+				<td class="so">{{ so_no }}</td>
+				<td class="job">{{ doc.job_no or "" }}</td>
+				<td>{{ row.description or row.item_code or "" }}</td>
+				<td class="cur">{{ doc.currency or "" }}</td>
+				<td class="num">{{ frappe.utils.fmt_money(row.tr_cost, 2) }}</td>
+			</tr>
+			{%- endfor %}
+			<tr class="total">
+				<td colspan="3">
+					{{ _("Pay to") }} :
+					{%- if doc.account_name %} {{ doc.account_name }}{% endif %}
+					{%- if doc.account_no %} - {{ doc.account_no }}{% endif %}
+				</td>
+				<td class="num">{{ _("Total Amount") }}</td>
+				<td class="cur">{{ doc.currency or "" }}</td>
+				<td class="num">{{ frappe.utils.fmt_money(doc.total_tr, 2) }}</td>
+			</tr>
+		</tbody>
+	</table>
+
+	{%- if doc.cancel_date %}
+	<div class="tr-void">{{ _("CANCELLED") }} {{ d(doc.cancel_date) }}</div>
+	{%- endif %}
+
+	<table class="tr-sign">
+		<tr>
+			<td>{{ _("Prepared by,") }}</td>
+			<td>{{ _("Supervisor") }}</td>
+			<td>{{ _("Accounting") }}</td>
+			<td>{{ _("Received by,") }}</td>
+		</tr>
+		<tr>
+			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
+			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
+			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
+			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
+		</tr>
+	</table>
+</div>
