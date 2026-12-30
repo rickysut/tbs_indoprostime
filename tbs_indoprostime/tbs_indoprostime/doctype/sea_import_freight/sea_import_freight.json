@@ -65,7 +65,9 @@
   {
    "fieldname": "customer",
    "fieldtype": "Link",
+   "in_filter": 1,
    "in_list_view": 1,
+   "in_standard_filter": 1,
    "label": "Customer",
    "link_filters": "[[\"Business Partner\",\"customer\",\"=\",1]]",
    "options": "Business Partner",
@@ -374,7 +376,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-16 21:21:16.969952",
+ "modified": "2026-12-30 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "TBS Indoprostime",
  "name": "Sea Import Freight",
