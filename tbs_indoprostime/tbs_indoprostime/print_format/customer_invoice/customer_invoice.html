@@ -17,6 +17,8 @@
 	 "custom_fcllcl_vol", "custom_gross_weight", "custom_fcl_40_ft20_ft",
 	 "custom_fcl_40_ft20_ft_2", "custom_mother_ves", "custom_feeder_ves_"],
 	as_dict=True) if doc.custom_customer_order else None -%}
+{%- set shipper = frappe.db.get_value("Business Partner", so.custom_exporter__shipper, "partner_name")
+	if so and so.custom_exporter__shipper else None -%}
 
 <style>
 	/* !important karena standard.css Frappe memaksa padding 6px pada td/th
@@ -45,15 +47,15 @@
 	.ci-top .left { width: 55%; padding-right: 14px !important; }
 	.ci-billto { padding: 6px 8px; min-height: 86px; }
 	.ci-no { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
-	.ci-no .k { width: 92px; }
+	.ci-no .k { width: 132px; }
 	.ci-ref { width: 100%; border-collapse: collapse; }
 	.ci-ref td { border: 1px solid #000; }
-	.ci-ref .k { width: 92px; }
+	.ci-ref .k { width: 132px; }
 	.ci-ship { width: 100%; border-collapse: collapse; margin-top: 8px; }
 	.ci-ship td { vertical-align: top; }
 	.ci-ship .k { width: 80px; white-space: nowrap; }
 	.ci-ship .s { width: 10px; }
-	.ci-lines { width: 100%; border-collapse: collapse; margin-top: 8px; }
+	.ci-lines { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
 	.ci-lines th, .ci-lines td { border-left: 1px solid #000; border-right: 1px solid #000; }
 	.ci-lines thead th {
 		border-top: 1px solid #000;
@@ -63,10 +65,11 @@
 		font-weight: bold;
 		letter-spacing: 2px;
 	}
-	.ci-lines .amt { width: 180px; text-align: right; letter-spacing: normal; }
-	.ci-lines .tax { width: 40px; text-align: right; }
+	.ci-lines .amt { width: 190px; text-align: right; letter-spacing: normal; }
+	.ci-lines .desc { word-wrap: break-word; }
+	.ci-lines .t { float: right; padding-left: 12px; }
 	.ci-lines .divisi { font-weight: bold; text-decoration: underline; }
-	.ci-lines .filler td { height: 230px; }
+	.ci-lines .filler td { height: 300px; }
 	.ci-lines tfoot td {
 		border-top: 1px solid #000;
 		border-bottom: 1px solid #000;
@@ -147,7 +150,7 @@
 		</tr>
 		<tr>
 			<td class="k">{{ _("SHIPPER") }}</td><td class="s">:</td>
-			<td>{{ so.custom_exporter__shipper or "" if so else "" }}</td>
+			<td>{{ shipper or "" }}</td>
 			<td class="k">{{ _("GROSS WGHT") }}</td><td class="s">:</td>
 			<td>
 				{%- if so %}{{ frappe.utils.fmt_money(so.custom_gross_weight, 2, None, "#,###.##") }} {{ _("KGS") }}{% endif %}
@@ -176,7 +179,6 @@
 		<thead>
 			<tr>
 				<th>{{ _("D E S C R I P T I O N") }}</th>
-				<th class="tax"></th>
 				<th class="amt">{{ _("AMOUNT") }}</th>
 			</tr>
 		</thead>
@@ -184,33 +186,31 @@
 			{%- set divisi = frappe.db.get_value("Division", doc.custom_division, "description") if doc.custom_division else None %}
 			<tr>
 				<td class="divisi">{{ (divisi or doc.custom_division or "") | upper }}</td>
-				<td class="tax"></td>
 				<td class="amt"></td>
 			</tr>
 			<tr>
-				<td>{{ _("THE DETAILS CHARGES OF THE ABOVE CONSIGNMENT AS BELOW:") }}</td>
-				<td class="tax"></td>
+				<td class="desc">{{ _("THE DETAILS CHARGES OF THE ABOVE CONSIGNMENT AS BELOW:") }}</td>
 				<td class="amt"></td>
 			</tr>
 			{%- for row in doc.items %}
 			{#- Penanda "T)" sama dengan penentu PPN di utils/sales_tax.py: Item.custom_taxable -#}
 			{%- set taxable = frappe.db.get_value("Item", row.item_code, "custom_taxable") %}
 			<tr>
-				<td>{{ (row.description or row.item_name or row.item_code) | striptags | upper }}</td>
-				<td class="tax">{% if taxable %}T){% endif %}</td>
+				<td class="desc">
+					{{- (row.description or row.item_name or row.item_code) | striptags | upper -}}
+					{%- if taxable %}<span class="t">T)</span>{% endif -%}
+				</td>
 				<td class="amt">{{ money(row.amount) }}</td>
 			</tr>
 			{%- endfor %}
 			<tr class="filler">
 				<td></td>
-				<td class="tax"></td>
 				<td class="amt"></td>
 			</tr>
 			{%- for tax in doc.taxes %}
 			{%- if tax.tax_amount %}
 			<tr>
 				<td style="text-align: right;">{{ tax.description }}</td>
-				<td class="tax"></td>
 				<td class="amt">{{ money(tax.tax_amount) }}</td>
 			</tr>
 			{%- endif %}
@@ -219,7 +219,6 @@
 		<tfoot>
 			<tr>
 				<td class="label">{{ _("Total") }}</td>
-				<td class="tax"></td>
 				<td class="amt">{{ money(doc.grand_total) }}</td>
 			</tr>
 		</tfoot>
