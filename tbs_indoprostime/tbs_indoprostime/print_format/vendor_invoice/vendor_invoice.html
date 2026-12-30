@@ -1,0 +1,161 @@
+{#-
+	Cetakan IPM (Internal Payable Memo) / Vendor Invoice, mengikuti kertas
+	FoxPro Vinvoice.scx. Satu Vendor Invoice satu valas (lihat
+	utils/purchase_invoice.py), jadi kolom IDR dan valas asing tidak pernah
+	terisi dua-duanya pada satu dokumen.
+-#}
+{%- macro d(value) -%}
+	{%- if value %}{{ frappe.utils.formatdate(value, "dd/MM/yyyy") }}{% endif -%}
+{%- endmacro -%}
+{%- set cur = doc.currency or "IDR" -%}
+{%- set is_idr = cur == "IDR" -%}
+{%- set alt = "USD" if is_idr else cur -%}
+{%- set prec = 0 if is_idr else 2 -%}
+{#- Kertas lama menulis akun tanpa singkatan company di belakangnya -#}
+{%- set ap = frappe.db.get_value("Account", doc.credit_to, ["account_number", "account_name"], as_dict=True) if doc.credit_to else None -%}
+{%- set ap_account = (ap.account_number ~ " - " ~ ap.account_name) | upper if ap and ap.account_number else doc.credit_to -%}
+{%- macro money(value) -%}
+	{{ frappe.utils.fmt_money(value, prec, None, "#,###.##") }}
+{%- endmacro -%}
+
+<style>
+	/* !important karena standard.css Frappe memaksa padding 6px pada td/th
+	   dan Print Style menimpa font dengan selector yang lebih kuat. */
+	.ipm-print,
+	.ipm-print div,
+	.ipm-print span,
+	.ipm-print td,
+	.ipm-print th {
+		font-family: "Times New Roman", "Liberation Serif", Times, serif !important;
+		color: #000 !important;
+	}
+	.ipm-print { font-size: 10pt; }
+	.ipm-print td, .ipm-print th { padding: 2px 5px !important; line-height: 1.35 !important; }
+	.ipm-page { text-align: right; font-size: 8pt; margin-bottom: 2px; }
+	.ipm-head { width: 100%; border-collapse: collapse; table-layout: fixed; }
+	.ipm-head > tbody > tr > td { border: 1px solid #000; vertical-align: top; }
+	.ipm-head .right { width: 290px; }
+	.ipm-id { width: 100%; border-collapse: collapse; }
+	.ipm-id .k { width: 86px; font-weight: bold; white-space: nowrap; }
+	.ipm-id .s { width: 10px; }
+	.ipm-title { text-align: center; font-size: 13pt; font-weight: bold; letter-spacing: 3px; }
+	.ipm-when { width: 100%; border-collapse: collapse; }
+	.ipm-when .k { width: 56px; font-weight: bold; white-space: nowrap; }
+	.ipm-lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
+	.ipm-lines td, .ipm-lines th { border: 1px solid #000; }
+	.ipm-lines th { background: none !important; text-align: center; font-weight: bold; }
+	.ipm-lines .amt { width: 130px; text-align: right; }
+	.ipm-lines .order { width: 110px; }
+	.ipm-lines .cost { font-weight: bold; }
+	.ipm-lines .plain td { border-top: none; border-bottom: none; }
+	.ipm-lines .filler td { height: 40px; }
+	.ipm-lines .sub td { font-weight: bold; text-align: right; }
+	.ipm-sign { width: 100%; border-collapse: collapse; table-layout: fixed; }
+	.ipm-sign td { border: 1px solid #000; text-align: center; font-weight: bold; }
+	.ipm-sign .space { height: 70px; border-top: none; font-weight: normal; }
+</style>
+
+<div class="ipm-print">
+	{#- Print format Jinja tidak otomatis mencetak kop: standard.html yang
+	    memanggil add_header(), bukan templat sendiri. -#}
+	{%- if letter_head and not no_letterhead %}
+	<div class="ipm-letterhead">{{ letter_head }}</div>
+	{%- endif %}
+
+	<div class="ipm-page">{{ _("Page") }} 1</div>
+
+	<table class="ipm-head">
+		<tr>
+			<td>
+				<table class="ipm-id">
+					<tr>
+						<td class="k">{{ _("IPM NO.") }}</td><td class="s">:</td>
+						<td><b>{{ doc.name }}/ {{ doc.custom_division or "" }} /{{ doc.custom_branch or "" }}</b></td>
+					</tr>
+					<tr>
+						<td class="k">{{ _("REF. NO.") }}</td><td class="s">:</td>
+						<td>{{ doc.bill_no or "" }}</td>
+					</tr>
+					<tr>
+						<td class="k">{{ _("PAY TO") }}</td><td class="s">:</td>
+						<td>{{ doc.supplier_name or "" }} / {{ doc.supplier or "" }}</td>
+					</tr>
+					<tr>
+						<td class="k">{{ _("GL AP.") }}</td><td class="s">:</td>
+						<td>{{ ap_account or "" }}</td>
+					</tr>
+				</table>
+			</td>
+			<td class="right">
+				<div class="ipm-title">{{ _("I P M") }}</div>
+				<table class="ipm-when">
+					<tr>
+						<td class="k">{{ _("DATE") }} :</td>
+						<td>{{ d(doc.posting_date) }}</td>
+					</tr>
+					<tr>
+						<td class="k">{{ _("DUE") }} :</td>
+						<td>{{ d(doc.due_date) }}</td>
+					</tr>
+					<tr>
+						<td class="k">{{ _("PRINT:") }}</td>
+						<td>{{ d(frappe.utils.nowdate()) }}</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+
+	<table class="ipm-lines">
+		<thead>
+			<tr>
+				<th rowspan="2" style="text-align: left; vertical-align: bottom;">{{ _("COST DESCRIPTION") }}</th>
+				<th colspan="2">{{ _("A M O U N T") }}</th>
+			</tr>
+			<tr>
+				<th class="amt">{{ _("IDR") }}</th>
+				<th class="amt">{{ alt }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for row in doc.items %}
+			{#- Kertas lama mencetak nomor order tanpa awalan divisi -#}
+			{%- set order = row.custom_customer_order.split("-")[-1] if row.custom_customer_order else "" %}
+			{%- set acc_no = frappe.db.get_value("Account", row.expense_account, "account_number") if row.expense_account else "" %}
+			<tr class="plain">
+				<td>
+					<span class="order">{{ order }}</span>
+					{{ acc_no or "" }} {{ (row.description or row.item_name or row.item_code) | striptags | upper }}
+				</td>
+				<td class="amt">{% if is_idr %}{{ money(row.amount) }}{% endif %}</td>
+				<td class="amt">{% if not is_idr %}{{ money(row.amount) }}{% endif %}</td>
+			</tr>
+			{%- endfor %}
+			<tr class="plain filler">
+				<td></td>
+				<td class="amt"></td>
+				<td class="amt"></td>
+			</tr>
+			<tr class="sub">
+				<td>{{ _("Sub Total :") }}</td>
+				<td class="amt">{% if is_idr %}{{ money(doc.total) }}{% endif %}</td>
+				<td class="amt">{% if not is_idr %}{{ money(doc.total) }}{% endif %}</td>
+			</tr>
+		</tbody>
+	</table>
+
+	<table class="ipm-sign">
+		<tr>
+			<td>{{ _("PREPARED") }}</td>
+			<td>{{ _("APPROVED") }}</td>
+			<td>{{ _("PASSED FOR PAYMENT") }}</td>
+			<td>{{ _("RECEIVED") }}</td>
+		</tr>
+		<tr>
+			<td class="space"></td>
+			<td class="space"></td>
+			<td class="space"></td>
+			<td class="space"></td>
+		</tr>
+	</table>
+</div>
