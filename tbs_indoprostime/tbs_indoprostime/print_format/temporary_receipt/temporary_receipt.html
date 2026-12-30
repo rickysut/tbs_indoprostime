@@ -10,26 +10,50 @@
 {%- set so_no = doc.sales_order.split("-")[-1] if doc.sales_order else "" -%}
 
 <style>
-	.tr-print { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000; }
-	.tr-print h3, .tr-print h4 { margin: 0; }
-	.tr-print h4 { text-transform: uppercase; }
-	.tr-meta { width: 100%; border-collapse: collapse; margin-top: 10px; }
-	.tr-meta td { padding: 1px 3px; vertical-align: top; }
-	.tr-meta .label { width: 62px; white-space: nowrap; }
-	.tr-meta .label-r { width: 92px; white-space: nowrap; padding-left: 24px; }
-	.tr-meta .sep { width: 8px; }
-	.tr-lines { width: 100%; border-collapse: collapse; margin-top: 14px; }
-	.tr-lines th { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 3px; text-align: left; }
-	.tr-lines td { padding: 2px 3px; vertical-align: top; }
-	.tr-lines .num { text-align: right; white-space: nowrap; }
-	.tr-lines .cur { text-align: center; width: 56px; }
-	.tr-lines .idx { width: 34px; }
-	.tr-lines .so { width: 90px; }
-	.tr-lines .job { width: 110px; }
-	.tr-lines .total td { border-top: 1px solid #000; padding-top: 4px; }
-	.tr-sign { width: 100%; border-collapse: collapse; margin-top: 26px; border-top: 1px solid #000; }
-	.tr-sign td { text-align: center; padding-top: 12px; font-weight: bold; }
-	.tr-sign .name { padding-top: 52px; font-weight: normal; }
+	/* !important di mana-mana karena Print Style dan standard.css Frappe
+	   menyetel font, warna dan padding tabel dengan selector yang lebih kuat
+	   (.print-format td/th { padding: 6px !important }). */
+	.tr-print,
+	.tr-print div,
+	.tr-print span,
+	.tr-print td,
+	.tr-print th,
+	.tr-print h3,
+	.tr-print h4 {
+		font-family: "Times New Roman", Times, serif !important;
+		color: #000 !important;
+	}
+	.tr-print { font-size: 11pt; }
+	.tr-print h3 { margin: 0; font-size: 15pt; }
+	.tr-print h4 { margin: 0 0 2px; font-size: 12pt; text-transform: uppercase; }
+	.tr-print td, .tr-print th { padding: 0 4px 0 0 !important; line-height: 1.45 !important; }
+	.tr-meta { width: 100%; border-collapse: collapse; }
+	.tr-meta td { vertical-align: top; }
+	.tr-meta .k { width: 58px; white-space: nowrap; }
+	.tr-meta .kr { width: 86px; white-space: nowrap; padding-left: 30px !important; }
+	.tr-meta .sep { width: 10px; }
+	.tr-lines { width: 100%; border-collapse: collapse; margin-top: 10px; }
+	.tr-lines th {
+		border-top: 1px solid #000;
+		border-bottom: 1px solid #000;
+		background: none !important;
+		text-align: left;
+		font-weight: bold;
+		padding: 3px 4px 3px 0 !important;
+	}
+	.tr-lines td { vertical-align: top; white-space: nowrap; }
+	.tr-lines .desc { white-space: normal; }
+	.tr-lines .num { text-align: right; }
+	.tr-lines .cur { text-align: left; width: 52px; }
+	.tr-lines .idx { width: 36px; }
+	.tr-lines .so { width: 96px; }
+	.tr-lines .job { width: 128px; }
+	.tr-lines .total td { padding-top: 3px !important; }
+	.tr-lines .total .amount { border-top: 1px solid #000; }
+	.tr-sign { width: 100%; border-collapse: collapse; margin-top: 18px; border-top: 1px solid #000; }
+	.tr-sign td { text-align: center; padding-top: 10px !important; font-weight: bold; }
+	.tr-sign .name { padding-top: 56px !important; font-weight: normal; }
+	.tr-sign .name span { display: inline-block; width: 150px; }
 	.tr-void { text-align: center; margin-top: 8px; font-weight: bold; }
 </style>
 
@@ -39,42 +63,42 @@
 
 	<table class="tr-meta">
 		<tr>
-			<td class="label">{{ _("Number") }}</td>
+			<td class="k">{{ _("Number") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.name }} / {{ doc.division or "" }} / {{ doc.branch or "" }}</td>
-			<td class="label-r">{{ _("MAWB/MBL") }}</td>
+			<td class="kr">{{ _("MAWB/MBL") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.mawb or "" }}</td>
 		</tr>
 		<tr>
-			<td class="label">{{ _("Date") }}</td>
+			<td class="k">{{ _("Date") }}</td>
 			<td class="sep">:</td>
 			<td>{{ d(doc.transaction_date) }}</td>
-			<td class="label-r">{{ _("HAWB/HBL") }}</td>
+			<td class="kr">{{ _("HAWB/HBL") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.hawb or "" }}</td>
 		</tr>
 		<tr>
-			<td class="label">{{ _("Staff") }}</td>
+			<td class="k">{{ _("Staff") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.staff_name or doc.staff or "" }}</td>
-			<td class="label-r">{{ _("Consignee") }}</td>
+			<td class="kr">{{ _("Consignee") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.consignee or "" }}</td>
 		</tr>
 		<tr>
-			<td class="label">{{ _("Paid") }}</td>
+			<td class="k">{{ _("Paid") }}</td>
 			<td class="sep">:</td>
 			<td>{{ d(doc.paid_date) }}</td>
-			<td class="label-r">{{ _("ETA") }}</td>
+			<td class="kr">{{ _("ETA") }}</td>
 			<td class="sep">:</td>
 			<td>{{ d(doc.eta) }}</td>
 		</tr>
 		<tr>
-			<td class="label">{{ _("Printed") }}</td>
+			<td class="k">{{ _("Printed") }}</td>
 			<td class="sep">:</td>
 			<td>{{ d(doc.printed_date) }}</td>
-			<td class="label-r">{{ _("Flight/Vessel") }}</td>
+			<td class="kr">{{ _("Flight/Vessel") }}</td>
 			<td class="sep">:</td>
 			<td>{{ doc.vessel or "" }}</td>
 		</tr>
@@ -97,9 +121,9 @@
 				<td class="idx">{{ "%03d" | format(row.idx) }}</td>
 				<td class="so">{{ so_no }}</td>
 				<td class="job">{{ doc.job_no or "" }}</td>
-				<td>{{ row.description or row.item_code or "" }}</td>
+				<td class="desc">{{ row.description or row.item_code or "" }}</td>
 				<td class="cur">{{ doc.currency or "" }}</td>
-				<td class="num">{{ frappe.utils.fmt_money(row.tr_cost, 2) }}</td>
+				<td class="num">{{ frappe.utils.fmt_money(row.tr_cost, 2, None, "#,###.##") }}</td>
 			</tr>
 			{%- endfor %}
 			<tr class="total">
@@ -110,7 +134,7 @@
 				</td>
 				<td class="num">{{ _("Total Amount") }}</td>
 				<td class="cur">{{ doc.currency or "" }}</td>
-				<td class="num">{{ frappe.utils.fmt_money(doc.total_tr, 2) }}</td>
+				<td class="num amount">{{ frappe.utils.fmt_money(doc.total_tr, 2, None, "#,###.##") }}</td>
 			</tr>
 		</tbody>
 	</table>
@@ -127,10 +151,10 @@
 			<td>{{ _("Received by,") }}</td>
 		</tr>
 		<tr>
-			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
-			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
-			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
-			<td class="name">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</td>
+			<td class="name">(<span></span>)</td>
+			<td class="name">(<span></span>)</td>
+			<td class="name">(<span></span>)</td>
+			<td class="name">(<span></span>)</td>
 		</tr>
 	</table>
 </div>
