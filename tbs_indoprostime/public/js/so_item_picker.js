@@ -20,10 +20,12 @@ frappe.provide("tbs_indoprostime.so_item_picker");
 
 	// Mode pajak FoxPro: qtax T/D/C/H di fBuatFaktur.scx menentukan baris mana
 	// yang ikut tercentang.
+	// Tipe invoice FoxPro (fbuatfaktur.scx). Tipe C -- Credit Note dengan nilai
+	// dibalik tanda -- tidak dibuat: 3 dokumen dalam 2 tahun, dan ERPNext sudah
+	// punya is_return.
 	const TAX_MODES = {
 		T: (row) => !!row.taxable,
 		D: (row) => !!row.reimbust,
-		C: (row) => !row.taxable,
 		H: () => true,
 	};
 
@@ -130,12 +132,30 @@ frappe.provide("tbs_indoprostime.so_item_picker");
 				options: [
 					{ value: "T", label: __("Taxable") },
 					{ value: "D", label: __("Reimbursement") },
-					{ value: "C", label: __("Non Taxable") },
 					{ value: "H", label: __("All") },
 				],
 				onchange() {
 					if (datatable) apply_checks(datatable, candidates, checker());
 				},
+			});
+		}
+		if (opts.tax_mode) {
+			// Padanan VAL_JOB/RATE_JOB FoxPro: tagihan boleh bervalas lain dari
+			// harga job-nya. Dibiarkan kosong berarti menagih dalam valas job.
+			fields.push({ fieldtype: "Column Break" });
+			fields.push({
+				fieldname: "invoice_currency",
+				fieldtype: "Link",
+				options: "Currency",
+				label: __("Invoice Currency"),
+				description: __("Leave empty to invoice in the job currency"),
+			});
+			fields.push({
+				fieldname: "job_rate",
+				fieldtype: "Float",
+				label: __("Job Rate"),
+				precision: 9,
+				depends_on: "invoice_currency",
 			});
 		}
 		fields.push({ fieldtype: "HTML", fieldname: "items" });
@@ -152,8 +172,27 @@ frappe.provide("tbs_indoprostime.so_item_picker");
 				const currency = single_currency(picked);
 				if (!currency) return;
 
+				const billed = opts.tax_mode ? dialog.get_value("invoice_currency") : null;
+				const job_rate = opts.tax_mode ? flt(dialog.get_value("job_rate")) : 0;
+				if (billed && billed !== currency && job_rate <= 0) {
+					frappe.msgprint({
+						message: __("Fill in the Job Rate to invoice {0} items in {1}.", [
+							currency,
+							billed,
+						]),
+						title: __("Job Rate Required"),
+						indicator: "red",
+					});
+					return;
+				}
+
 				dialog.hide();
-				opts.on_pick(picked, currency);
+				// Tipe ikut diteruskan: ia menentukan seri nomor dan baris mana
+				// yang boleh ikut, bukan cuma centang awal di dialog
+				opts.on_pick(picked, currency, opts.tax_mode ? dialog.get_value("tax_mode") : null, {
+					invoice_currency: billed || currency,
+					job_rate: billed && billed !== currency ? job_rate : 1,
+				});
 			},
 		});
 

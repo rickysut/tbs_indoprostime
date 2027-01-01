@@ -18,11 +18,126 @@ from tbs_indoprostime.utils.audit_log import log_audit
 class CustomSalesInvoice(SalesInvoice):
 	"""Custom Sales Invoice controller for TBS Indoprostime app."""
 
+	def autoname(self):
+		"""Tiap tipe invoice punya seri nomornya sendiri, seperti FoxPro.
+
+		Padanan `INVOICE TN/DN/HN NUMBER` di fbuatfaktur.scx. Invoice tanpa tipe
+		-- dibuat manual, di luar alur Customer Order -- memakai seri bawaan.
+		"""
+		# get(): field ini dibuat oleh patch add_invoice_type_field, jadi jangan
+		# diakses sebagai atribut -- site yang belum migrate akan error
+		invoice_type = self.get("custom_invoice_type")
+		if invoice_type and not self.amended_from:
+			self.naming_series = f"ACC-SINV-{invoice_type}-.YYYY.-"
+		# Nama tidak diisi di sini: set_new_name() memanggil autoname lebih dulu,
+		# lalu set_name_from_naming_options() memakai naming_series yang baru
+		# diset. Document sendiri tidak punya autoname, jadi jangan panggil super.
+
 	def validate(self):
 		ensure_so_items_usable([(item.idx, item.so_detail) for item in self.items])
 		self.check_so_detail_not_reused()
+		self.warn_invoice_type_rows()
+		self.set_job_values()
 		super().validate()
 		sales_tax.validate_tax_invoice_no(self)
+
+	# Field yang tidak dibandingkan ke header Sales Order. Keduanya tidak cocok
+	# dengan model app ini:
+	#   currency -- valas disimpan per baris SO (custom_valas), bukan di header,
+	#               jadi header SO selalu Rupiah dan invoice valas asing akan
+	#               selalu ditolak. Lihat so_item_currency() dan customer_invoice.js.
+	#   customer -- FoxPro menagih ke invoice.BILLTO, yang boleh berbeda dari
+	#               invoice.CUSTCODE pemilik order: 1.136 dari 24.343 invoice 2025+
+	#               (4,7 %), 80 % di antaranya USD ke agen luar negeri.
+	# Tautan so_detail tetap diperiksa, jadi syarat POST Sales Order dan flag
+	# pajak per baris tidak terpengaruh.
+	SO_COMPARE_EXCLUDE = ("customer", "currency")
+
+	def compare_values(self, ref_doc, fields, doc=None):
+		if "Sales Order" in ref_doc:
+			fields = [f for f in fields if f[0] not in self.SO_COMPARE_EXCLUDE]
+		super().compare_values(ref_doc, fields, doc)
+
+	def set_job_values(self):
+		"""Valas job dan nilai baris dalam valas job.
+
+		Padanan `invoice.VAL_JOB` / `RATE_JOB` dan `LINEITEM.AMT_ORIG` di FoxPro:
+		tagihan boleh bervalas lain dari harga job-nya, dengan
+		`AMOUNT = AMT_ORIG * RATE_JOB`. Valas job diambil dari baris Sales Order
+		kalau belum diisi, karena app ini menyimpan valas per baris SO.
+		"""
+		job_currency = self.get("custom_job_currency") or self.currency
+		# Tanpa `or 1`: kurs 0 pada valas yang berbeda harus ditolak, bukan
+		# diam-diam dijadikan 1.
+		job_rate = flt(self.get("custom_job_rate"))
+
+		if job_currency == self.currency:
+			job_rate = 1
+		elif job_rate <= 0:
+			frappe.throw(
+				_("Job Rate is required when the job is in {0} and the invoice in {1}").format(
+					job_currency, self.currency
+				)
+			)
+
+		self.custom_job_currency = job_currency
+		self.custom_job_rate = job_rate
+		for item in self.items:
+			item.custom_valas = job_currency
+			item.custom_kurs = job_rate
+			item.custom_job_amount = flt(item.amount) / job_rate
+
+	def warn_invoice_type_rows(self):
+		"""Peringatan kalau ada baris yang tidak cocok dengan tipe invoice-nya.
+
+		Peringatan, bukan penolakan. FoxPro `fbuatfaktur.scx` menyaring hanya saat
+		memilih: dialognya mencentang otomatis menurut tipe, tapi user bebas
+		mencentang baris lain, dan tidak ada pemeriksaan ulang saat simpan. Data
+		produksi memang memuatnya -- mis. INV 140831 tipe D berisi baris SC008
+		yang `reimbust`-nya kosong.
+
+		Flag-nya ada di Sales Order Item, bukan di baris invoice. Dicek hanya saat
+		tipe atau susunan barisnya berubah, seperti
+		Sales Order.warn_duplicate_house_bill, supaya tidak berbunyi di tiap save.
+		"""
+		invoice_type = self.get("custom_invoice_type")
+		required = {"T": "custom_taxable", "D": "custom_reimbust"}.get(invoice_type)
+		if not required:
+			return
+
+		so_details = [item.so_detail for item in self.items if item.so_detail]
+		if not so_details:
+			return
+
+		before = self.get_doc_before_save()
+		if (
+			before
+			and before.get("custom_invoice_type") == invoice_type
+			and {item.so_detail for item in before.items} == set(so_details)
+		):
+			return
+
+		flags = {
+			row.name: cint(row.get(required))
+			for row in frappe.get_all(
+				"Sales Order Item",
+				filters={"name": ["in", so_details]},
+				fields=["name", required],
+			)
+		}
+		label = _("Taxable") if invoice_type == "T" else _("Reimbursement")
+		odd = [item for item in self.items if item.so_detail and not flags.get(item.so_detail)]
+		if odd:
+			frappe.msgprint(
+				_("Row {0}: {1} is not {2}, which a type {3} invoice normally carries").format(
+					", ".join(str(item.idx) for item in odd),
+					", ".join(frappe.bold(item.item_code) for item in odd),
+					label,
+					invoice_type,
+				),
+				title=_("Rows Do Not Match Invoice Type"),
+				indicator="orange",
+			)
 
 	def check_so_detail_not_reused(self):
 		"""Satu baris Sales Order hanya boleh masuk satu Customer Invoice.

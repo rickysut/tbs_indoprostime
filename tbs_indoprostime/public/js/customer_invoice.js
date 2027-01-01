@@ -53,8 +53,11 @@ frappe.provide("tbs_indoprostime.customer_invoice");
 
 	// Tambahkan baris Sales Order `rows` ke Sales Invoice `si`. Menambah, tidak
 	// mengganti: pemanggil yang menentukan baris mana yang ikut.
-	function add_items(si, so, rows, income_accounts) {
+	// job_rate: kurs dari valas job ke valas tagihan, padanan RATE_JOB FoxPro.
+	// 1 kalau tagihan memakai valas job itu sendiri.
+	function add_items(si, so, rows, income_accounts, job_rate) {
 		income_accounts = income_accounts || {};
+		job_rate = flt(job_rate) || 1;
 
 		// Nilai base_* dihitung dari kurs header yang sudah diset pemanggil;
 		// sebelumnya disalin mentah dari rate/amount sehingga salah untuk valas
@@ -67,17 +70,19 @@ frappe.provide("tbs_indoprostime.customer_invoice");
 			si_item.item_name = row.item_name;
 			si_item.description = row.description;
 			si_item.qty = row.qty;
-			si_item.rate = row.rate;
-			si_item.price_list_rate = row.rate;
-			si_item.amount = row.amount;
-			si_item.base_rate = flt(row.rate) * kurs;
-			si_item.base_amount = flt(row.amount) * kurs;
+			// Nilai baris disimpan dalam valas tagihan. Nilai aslinya dalam valas
+			// job dihitung ulang di server ke custom_job_amount (= AMT_ORIG).
+			si_item.rate = flt(row.rate) * job_rate;
+			si_item.price_list_rate = si_item.rate;
+			si_item.amount = flt(row.amount) * job_rate;
+			si_item.base_rate = si_item.rate * kurs;
+			si_item.base_amount = si_item.amount * kurs;
 			si_item.uom = row.uom;
 			si_item.conversion_factor = row.conversion_factor || 1;
 			si_item.sales_order = so.name;
 			si_item.so_detail = row.name;
-			si_item.custom_valas = row.custom_valas || so.custom_valas || so.currency || "IDR";
-			si_item.custom_kurs = flt(row.custom_kurs_jual) || flt(so.conversion_rate) || 1;
+			// custom_valas / custom_kurs / custom_job_amount diisi server di
+			// set_job_values(), dari valas dan kurs job di header.
 
 			// Item tanpa Income Account sengaja dibiarkan kosong, biar fallback
 			// bawaan ERPNext (Item Group, Brand, lalu Company) jalan saat simpan.

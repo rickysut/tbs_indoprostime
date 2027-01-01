@@ -1059,15 +1059,21 @@ function make_customer_invoice(frm) {
 	tbs_indoprostime.so_item_picker.pick_invoice_items({
 		sales_order: frm.doc.name,
 		currency: frm.doc.custom_valas || frm.doc.currency,
-		on_pick(picked, currency) {
-			build_customer_invoice(frm, new Set(picked.map((row) => row.so_detail)), currency);
+		on_pick(picked, currency, invoice_type, job) {
+			build_customer_invoice(
+				frm,
+				new Set(picked.map((row) => row.so_detail)),
+				currency,
+				invoice_type,
+				job
+			);
 		},
 	});
 }
 
 // Penyusunan barisnya ada di bundle customer_invoice.js, dipakai bareng
 // dengan Get Items From -> Sales Order di form Sales Invoice.
-function build_customer_invoice(frm, picked_so_details, currency) {
+function build_customer_invoice(frm, picked_so_details, currency, invoice_type, job) {
 	const rows = (frm.doc.items || []).filter((row) => picked_so_details.has(row.name));
 	if (!rows.length) return;
 
@@ -1078,10 +1084,22 @@ function build_customer_invoice(frm, picked_so_details, currency) {
 				const si = frappe.model.get_new_doc("Sales Invoice");
 				tbs_indoprostime.customer_invoice.set_header(si, frm.doc);
 				// Currency ikut baris terpilih, bukan header SO
-				si.currency = currency;
+				// Valas tagihan boleh beda dari valas baris (FoxPro VAL_JOB/RATE_JOB)
+				const job_rate = flt(job && job.job_rate) || 1;
+				si.currency = (job && job.invoice_currency) || currency;
+				si.custom_job_currency = currency;
+				si.custom_job_rate = job_rate;
 				si.conversion_rate =
 					flt(rows[0].custom_kurs_jual) || flt(frm.doc.conversion_rate) || 1;
-				tbs_indoprostime.customer_invoice.add_items(si, frm.doc, rows, income_accounts);
+				// Menentukan seri nomor di autoname dan diperiksa lagi di server
+				si.custom_invoice_type = invoice_type || "H";
+				tbs_indoprostime.customer_invoice.add_items(
+					si,
+					frm.doc,
+					rows,
+					income_accounts,
+					job_rate
+				);
 				frappe.set_route("Form", "Sales Invoice", si.name);
 			});
 		});

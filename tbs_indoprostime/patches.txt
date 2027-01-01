@@ -32,3 +32,6 @@ tbs_indoprostime.patches.backfill_purchase_pph
 tbs_indoprostime.patches.add_gl_entry_staff
 tbs_indoprostime.patches.backfill_gl_entry_staff
 tbs_indoprostime.patches.set_user_username_mandatory
+tbs_indoprostime.patches.add_invoice_type_field
+tbs_indoprostime.patches.add_invoice_job_currency
+tbs_indoprostime.patches.fix_reimbursement_account_type
