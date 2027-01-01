@@ -1,8 +1,14 @@
 """Muat Vendor Invoice (IPM) FoxPro milik Sales Order contoh ke ERPNext.
 
-Sumber: `APDBF/VINVOICE.DBF` (header) dan kolom `VINVOICE` di `SODbf/<DIV>LINE.DBF`
-(baris mana yang ditagih vendor). Dicocokkan ke Sales Order hasil
-`foxpro_so_sample` lewat penanda di `custom_notes`.
+Sumber: `APDBF/VINVOICE.DBF` (header) dan `APDBF/VLINE.DBF` (baris). Dicocokkan
+ke Sales Order hasil `foxpro_so_sample` lewat penanda di `custom_notes`.
+
+Satu IPM membebani banyak job sekaligus -- `029191` menagih 180 order dalam satu
+dokumen -- dan tautannya ada di `VLINE.ORDER` per baris, bukan di `ORDER` header,
+yang cuma order yang kebetulan terbuka saat dokumen dibuat dan sering kosong.
+Karena order lain itu tidak ada di site ini, yang dimuat **hanya porsi milik SO
+contoh**: nilainya lebih kecil dari dokumen FoxPro aslinya, dan selisihnya
+dicatat di `remarks`.
 
 Dokumennya disusun `utils.purchase_invoice.make_purchase_invoice()` -- jalur yang
 sama dengan tombol di form Sales Order -- lalu hanya header vendor dan akunnya
@@ -21,13 +27,12 @@ import os
 from collections import defaultdict
 
 import frappe
-from frappe.utils import today
+from frappe.utils import flt, today
 
 from tbs_indoprostime.tbs_indoprostime.utils.purchase_invoice import make_purchase_invoice
 
 BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "foxpro")
 MARKER = "[FoxPro VINV {number}]"
-DIVISIONS = ("AC", "AE", "AI", "DI", "SC", "SE", "SI")
 
 
 def read_dbf(path):
@@ -53,17 +58,26 @@ def get_sample_orders():
 
 
 def get_invoice_lines(orders):
-	"""(div, VINVOICE) -> baris <DIV>LINE milik Sales Order contoh."""
-	lines = defaultdict(list)
-	for div in DIVISIONS:
-		wanted = {order for (d, order) in orders if d == div}
-		if not wanted:
+	"""VINVOICE -> (kunci SO contoh, baris VLINE, total cost seluruh dokumen)."""
+	mine = defaultdict(list)
+	totals = defaultdict(float)
+	for row in read_dbf("Data_IPT/APDBF/VLINE.DBF"):
+		number = row["INVOICE"].strip()
+		totals[number] += flt(row.get("COST"))
+		key = ((row.get("DIVISI") or "").strip(), (row.get("ORDER") or "").strip())
+		if key in orders:
+			mine[number].append((key, row))
+
+	out = {}
+	for number, rows in mine.items():
+		keys = {key for key, _ in rows}
+		if len(keys) > 1:
+			# Belum pernah terjadi di sampel ini; make_purchase_invoice hanya
+			# menerima satu Sales Order sebagai sumber.
+			print(f"    LEWAT VINV {number}: membebani {len(keys)} SO contoh sekaligus")
 			continue
-		for row in read_dbf(f"Data_IPT/SODbf/{div}LINE.DBF"):
-			number = (row.get("VINVOICE") or "").strip()
-			if number and row["ORDER"].strip() in wanted:
-				lines[(div, number)].append(row)
-	return lines
+		out[number] = (keys.pop(), [row for _, row in rows], totals[number])
+	return out
 
 
 def resolve_account(code, currency, company):
@@ -103,7 +117,14 @@ def resolve_account(code, currency, company):
 	return siblings[0] if siblings else None
 
 
-def build_invoice(hdr, rows, so, log):
+def _portion_note(mine, doc_total, currency):
+	return (
+		f"(porsi SO ini {currency} {mine:,.2f} dari {currency} {doc_total:,.2f} "
+		f"di dokumen FoxPro)"
+	)
+
+
+def build_invoice(hdr, rows, so, doc_total, log):
 	number = hdr["INVOICE"].strip()
 	supplier = "V" + str(hdr.get("VENDCODE") or "").strip()
 	if not frappe.db.exists("Supplier", supplier):
@@ -131,6 +152,10 @@ def build_invoice(hdr, rows, so, log):
 	doc.bill_no = (hdr.get("REFNO") or "").strip() or number
 	doc.bill_date = hdr.get("WRITTEN") or today()
 	doc.remarks = MARKER.format(number=number)
+	mine = sum(flt(row.get("COST")) for row in rows)
+	if abs(doc_total - mine) > 0.005:
+		# IPM-nya membebani job lain juga, yang tidak ada di site ini
+		doc.remarks += " " + _portion_note(mine, doc_total, currency)
 
 	# GLAP: akun hutang per valas. get_payable_account() sengaja mengembalikan
 	# None kalau akun sevalas itu lebih dari satu -- dan memang ada tiga akun USD
@@ -162,31 +187,26 @@ def run(dry_run=False):
 
 	wanted = []
 	for hdr in read_dbf("Data_IPT/APDBF/VINVOICE.DBF"):
-		key = ((hdr.get("DIVISI") or "").strip(), (hdr.get("ORDER") or "").strip())
-		if key in orders and not hdr.get("VOIDED"):
-			wanted.append((key, hdr))
-	wanted.sort(key=lambda item: item[1]["INVOICE"])
+		number = hdr["INVOICE"].strip()
+		if number in by_invoice and not hdr.get("VOIDED"):
+			wanted.append((number, hdr))
+	wanted.sort(key=lambda item: item[0])
 
 	log = []
 	created, skipped = [], []
-	for (div, order_no), hdr in wanted:
-		number = hdr["INVOICE"].strip()
+	for number, hdr in wanted:
 		marker = MARKER.format(number=number)
 		if frappe.db.exists("Purchase Invoice", {"remarks": ("like", "%" + marker + "%")}):
 			log.append(f"    LEWAT VINV {number}: sudah ada di ERPNext")
 			skipped.append(number)
 			continue
 
-		rows = by_invoice.get((div, number), [])
-		if not rows:
-			log.append(f"    LEWAT VINV {number}: tidak ada baris di {div}LINE")
-			skipped.append(number)
-			continue
+		so_key, rows, doc_total = by_invoice[number]
 
 		savepoint = "vi_" + number
 		frappe.db.savepoint(savepoint)
 		try:
-			doc = build_invoice(hdr, rows, orders[(div, order_no)], log)
+			doc = build_invoice(hdr, rows, orders[so_key], doc_total, log)
 			if not doc:
 				skipped.append(number)
 				continue
