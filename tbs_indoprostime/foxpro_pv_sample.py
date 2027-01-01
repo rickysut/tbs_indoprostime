@@ -185,3 +185,54 @@ def _find_tr_detail(row, sales_order, tr_item_code, label):
 		print(f"{label}: baris TR untuk {item_code} (NTR {ntr}) belum ada di ERPNext")
 		return None
 	return tr_item
+
+
+def submit_all(dry_run=False):
+	"""Submit setiap PV draft hasil run().
+
+	Submit membentuk jurnal biaya (debit akun biaya per baris, kredit gl_tr) dan
+	menutup TR yang saldonya sudah habis atau terlampaui.
+
+	Jalankan:
+	    bench --site indoprostime execute tbs_indoprostime.foxpro_pv_sample.submit_all
+	"""
+	names = frappe.get_all(
+		"Payment Voucher",
+		filters={"docstatus": 0, "name": ["like", "PV-%"]},
+		pluck="name",
+		order_by="name",
+	)
+	print(f"PV draft: {len(names)}")
+	done, failed, closed = [], [], []
+
+	for name in names:
+		savepoint = f"pv_submit_{name.replace('-', '_')}"
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = frappe.get_doc("Payment Voucher", name)
+			receipts = {row.temporary_receipt for row in doc.items}
+			doc.submit()
+			shut = [
+				tr
+				for tr in receipts
+				if frappe.db.get_value("Temporary Receipt", tr, "posted_date")
+			]
+			closed.extend(shut)
+			print(f"    {name}: total {doc.total_amount:,.0f} | TR tertutup: {', '.join(shut) or '-'}")
+			done.append(name)
+			if dry_run:
+				frappe.db.rollback(save_point=savepoint)
+		except Exception as exc:
+			frappe.db.rollback(save_point=savepoint)
+			print(f"    {name}: GAGAL — {exc}")
+			failed.append(name)
+
+	if dry_run:
+		frappe.db.rollback()
+	else:
+		frappe.db.commit()
+
+	print(f"\nSubmit: {len(done)} | Gagal: {len(failed)} | TR tertutup: {len(set(closed))}")
+	if failed:
+		print("  Gagal: " + ", ".join(failed))
+	return {"submitted": done, "failed": failed, "closed": sorted(set(closed))}
