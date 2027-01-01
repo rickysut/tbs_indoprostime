@@ -102,8 +102,8 @@ class TestPaymentVoucher(FrappeTestCase):
 			}
 		).insert()
 		# Biaya diisi langsung supaya tidak bergantung pada alur harga Sales Order.
-		# custom_kurs_jual ikut diisi: check_cost_limit membandingkan biaya dan nilai
-		# jual dalam Rupiah, jadi kedua sisi harus pakai kurs yang sama.
+		# custom_kurs_jual ikut diisi: warn_cost_above_order_line membandingkan biaya
+		# dan nilai jual dalam Rupiah, jadi kedua sisi harus pakai kurs yang sama.
 		frappe.db.set_value(
 			"Sales Order Item",
 			so.items[0].name,

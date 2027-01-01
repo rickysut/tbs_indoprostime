@@ -589,14 +589,28 @@ class TestTemporaryReceipt(FrappeTestCase):
 			post_temporary_receipts([tr.name])
 		self.assertIn("later than Payment date", str(caught.exception))
 
-	def test_tr_cost_above_so_line_value_is_rejected(self):
-		"""Salah satuan: angka rupiah diketik ke TR bervalas asing."""
-		so = self.make_sales_order(500000)
-		tr = self.make_tr(so, tr_cost=500001)
+	def test_tr_cost_above_so_line_value_only_warns(self):
+		"""Peringatan, bukan penolakan: TR adalah uang muka, dan baris SO boleh rugi.
 
-		with self.assertRaises(frappe.ValidationError) as caught:
-			tr.insert()
-		self.assertIn("above the Sales Order line value", str(caught.exception))
+		Sasarannya tetap salah satuan -- angka rupiah diketik ke TR bervalas asing.
+		"""
+		so = self.make_sales_order(500000)
+		frappe.clear_messages()
+		tr = self.make_tr(so, tr_cost=500001).insert()
+
+		self.assertEqual(flt(tr.total_tr), 500001.0)
+		messages = " ".join(str(m.get("message", "")) for m in frappe.get_message_log())
+		self.assertIn("above the Sales Order line value", messages)
+
+	def test_tr_cost_warning_is_not_repeated_when_cost_unchanged(self):
+		"""Seperti Sales Order.warn_duplicate_house_bill: hanya saat nilainya berubah."""
+		so = self.make_sales_order(500000)
+		tr = self.make_tr(so, tr_cost=500001).insert()
+
+		frappe.clear_messages()
+		tr.save()
+		messages = " ".join(str(m.get("message", "")) for m in frappe.get_message_log())
+		self.assertNotIn("above the Sales Order line value", messages)
 
 	def test_tr_cost_equal_to_so_line_value_is_allowed(self):
 		so = self.make_sales_order(500000)

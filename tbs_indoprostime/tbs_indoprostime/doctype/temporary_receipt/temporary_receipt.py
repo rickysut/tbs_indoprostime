@@ -78,6 +78,7 @@ class TemporaryReceipt(AccountsController):
 
 		old = self.get_doc_before_save()
 		previous_costs = {row.so_detail: row.previous_cost for row in old.items} if old else {}
+		old_tr_costs = {row.so_detail: flt(row.tr_cost) for row in old.items} if old else {}
 		used = set()
 		available = get_available_so_items(sales_order, self.name, self.currency) if sales_order else []
 
@@ -112,18 +113,30 @@ class TemporaryReceipt(AccountsController):
 			# Satu TR satu currency, seperti filter valas di FoxPro (tmbTR / trentry)
 			if so_item_currency(sales_order, so_item) != self.currency:
 				frappe.throw(_("Row {0}: Item currency is not {1}").format(row.idx, self.currency))
-			self.check_cost_limit(row, so_item)
+			if flt(row.tr_cost) != old_tr_costs.get(row.so_detail):
+				self.warn_cost_above_order_line(row, so_item)
 			row.item_code = so_item.item_code
 			row.description = so_item.description
 			row.previous_cost = previous_costs.get(row.so_detail, so_item.custom_cost)
 
-	def check_cost_limit(self, row, so_item):
-		"""TR Cost tidak boleh melebihi nilai jual baris SO-nya.
+	def warn_cost_above_order_line(self, row, so_item):
+		"""Peringatkan saat TR Cost melebihi nilai jual baris SO-nya.
 
 		Dibandingkan dalam Rupiah, karena sisi biaya dan sisi jual baris SO bisa
 		beda valas: biaya pakai custom_valas/custom_kurs, jual pakai amount
-		dengan custom_kurs_jual. Guard ini menangkap salah satuan -- angka
-		rupiah diketik ke TR yang bervalas asing.
+		dengan custom_kurs_jual. Sasarannya salah satuan -- angka rupiah diketik
+		ke TR yang bervalas asing.
+
+		Peringatan saja, tidak pernah memblokir, karena TR adalah uang muka dan
+		bukan biaya final: FoxPro menulis tr_cost ke sodtl.cost lebih dulu, lalu
+		PV menimpanya dengan pv_cost yang biasanya lebih kecil. Baris SO yang
+		rugi juga keadaan yang sah. FoxPro (trentry.scx colTrcost) tidak punya
+		batas ini sama sekali, dan Payment Voucher -- yang menulis biaya final --
+		juga tidak.
+
+		Dipanggil hanya saat tr_cost-nya berubah, seperti
+		Sales Order.warn_duplicate_house_bill, supaya edit lain tidak
+		memunculkan peringatan yang sama berulang kali.
 		"""
 		limit = flt(so_item.amount) * (flt(so_item.custom_kurs_jual) or 1)
 		if not limit:
@@ -131,12 +144,14 @@ class TemporaryReceipt(AccountsController):
 
 		cost = flt(row.tr_cost) * (flt(self.exchange_rate) or 1)
 		if cost > limit:
-			frappe.throw(
+			frappe.msgprint(
 				_("Row {0}: TR Cost {1} is above the Sales Order line value {2}").format(
 					row.idx,
 					frappe.format_value(cost, {"fieldtype": "Currency"}),
 					frappe.format_value(limit, {"fieldtype": "Currency"}),
-				)
+				),
+				title=_("TR Cost Above Order Line"),
+				indicator="orange",
 			)
 
 	def on_update(self):
