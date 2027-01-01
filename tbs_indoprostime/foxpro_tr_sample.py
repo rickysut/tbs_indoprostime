@@ -200,3 +200,59 @@ def run(dry_run=False):
 	if skipped:
 		print("  NTR dilewati: " + ", ".join(skipped))
 	return {"created": created, "skipped": skipped}
+
+
+def submit_and_pay(dry_run=False, pay=True):
+	"""Submit lalu PAY setiap TR draft hasil run(), lewat jalur yang sama dengan form.
+
+	PAY memakai set_status_date(..., "pay") persis seperti tombol di form, jadi
+	paid_date diisi hari ini dan sync_gl_entries() membuat GL Entry sungguhan
+	(debit gl_tr, kredit gl_cash). Submit saja belum menjurnal: get_gl_state()
+	mengembalikan kosong selama paid_date belum ada.
+
+	pay=False untuk submit saja, tanpa menyentuh buku besar.
+
+	Jalankan:
+	    bench --site indoprostime execute tbs_indoprostime.foxpro_tr_sample.submit_and_pay
+	"""
+	from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import (
+		set_status_date,
+	)
+
+	names = frappe.get_all(
+		"Temporary Receipt",
+		filters={"docstatus": 0, "name": ["like", "TR-%"]},
+		pluck="name",
+		order_by="name",
+	)
+	log = [f"TR draft: {len(names)}"]
+	done, failed = [], []
+
+	for name in names:
+		savepoint = f"tr_pay_{name.replace('-', '_')}"
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = frappe.get_doc("Temporary Receipt", name)
+			doc.submit()
+			if pay:
+				set_status_date(name, "pay")
+			doc.reload()
+			log.append(f"  {name}: docstatus={doc.docstatus} status={doc.status} gl_state={doc.gl_state or '-'}")
+			done.append(name)
+			if dry_run:
+				frappe.db.rollback(save_point=savepoint)
+		except Exception as exc:
+			frappe.db.rollback(save_point=savepoint)
+			log.append(f"  {name}: GAGAL — {exc}")
+			failed.append(name)
+
+	if dry_run:
+		frappe.db.rollback()
+	else:
+		frappe.db.commit()
+
+	print("\n".join(log))
+	print(f"\nBerhasil: {len(done)} | Gagal: {len(failed)}")
+	if failed:
+		print("  Gagal: " + ", ".join(failed))
+	return {"done": done, "failed": failed}
