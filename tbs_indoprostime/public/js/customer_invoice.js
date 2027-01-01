@@ -40,7 +40,6 @@ frappe.provide("tbs_indoprostime.customer_invoice");
 		si.customer = so.customer;
 		si.cost_center = so.cost_center;
 		si.project = so.project;
-		si.custom_branch = so.custom_branch;
 		si.custom_division = so.custom_division;
 		si.custom_customer_order = so.name;
 		// Urutan sama dengan so_item_currency() di server: custom_valas menang

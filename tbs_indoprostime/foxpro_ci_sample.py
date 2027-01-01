@@ -161,6 +161,7 @@ def build_invoice(hdr, lines, so, so_items, log):
 	si.set_posting_time = 1
 	si.custom_division = so.custom_division
 	si.custom_customer_order = so.name
+	# custom_division dan custom_branch ikut lewat fetch_from dari Sales Order
 	si.custom_invoice_type = (hdr.get("TYPES") or "").strip() or None
 
 	# VALAS = valas tagihan, VAL_JOB = valas harga job. Keduanya boleh berbeda,
