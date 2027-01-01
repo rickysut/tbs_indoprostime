@@ -1,4 +1,4 @@
-"""Sembunyikan In Words di Vendor Invoice.
+"""Sembunyikan In Words di Vendor Invoice dan Customer Invoice.
 
 Menyetel `hidden` lewat Customize Form tidak bertahan: `set_dynamic_labels()` di
 `erpnext/public/js/controllers/transaction.js` memanggil
@@ -12,13 +12,14 @@ atau kurs berubah, dan itu menimpa `hidden`.
 import frappe
 
 FIELDS = ("in_words", "base_in_words")
+DOCTYPES = ("Purchase Invoice", "Sales Invoice")
 
 
 def execute():
-	for fieldname in FIELDS:
+	for doctype, fieldname in ((d, f) for d in DOCTYPES for f in FIELDS):
 		frappe.make_property_setter(
 			{
-				"doctype": "Purchase Invoice",
+				"doctype": doctype,
 				"fieldname": fieldname,
 				"property": "depends_on",
 				"value": "eval: false",
