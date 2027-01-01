@@ -1,7 +1,7 @@
 import frappe
 from erpnext.controllers.accounts_controller import AccountsController
 from frappe import _
-from frappe.utils import flt, fmt_money, formatdate, getdate, today
+from frappe.utils import flt, formatdate, getdate, today
 
 from tbs_indoprostime.utils.audit_log import log_audit
 from tbs_indoprostime.tbs_indoprostime.doctype.temporary_receipt.temporary_receipt import set_so_item
@@ -41,16 +41,33 @@ class PaymentVoucher(AccountsController):
 		for row in self.items:
 			if flt(row.cost) <= 0:
 				frappe.throw(_("Row {0}: Cost must be greater than 0").format(row.idx))
-			if row.tr_detail in used:
-				frappe.throw(_("Row {0}: TR item is selected twice").format(row.idx))
-			used.add(row.tr_detail)
 			tr = self.set_tr_values(row)
+			# FoxPro colItem.Valid: yang unik baris SO-nya, bukan baris TR. Satu uang
+			# muka boleh dibelanjakan ke beberapa baris SO, jadi tr_detail memang
+			# boleh berulang.
+			if row.so_detail in used:
+				frappe.throw(_("Row {0}: Sales Order item is selected twice").format(row.idx))
+			used.add(row.so_detail)
+			self.check_so_item_not_in_other_pv(row)
 			tr_accounts.add(tr.gl_tr)
 			if tr.division:
 				divisions.add(tr.division)
 		self.total_amount = sum(flt(row.cost) for row in self.items)
 		self.set_division(divisions)
 		self.set_accounts(tr_accounts)
+
+	def check_so_item_not_in_other_pv(self, row):
+		"""Padanan FoxPro: "<order> <item> exist in PV #<number>" -- satu baris SO
+		hanya boleh dipertanggungjawabkan oleh satu PV, lintas voucher."""
+		other = frappe.db.get_value(
+			"Payment Voucher Item",
+			{"so_detail": row.so_detail, "docstatus": ["<", 2], "parent": ["!=", self.name]},
+			"parent",
+		)
+		if other:
+			frappe.throw(
+				_("Row {0}: {1} already exists in PV {2}").format(row.idx, row.item_code, other)
+			)
 
 	def check_operator(self):
 		"""FoxPro cmdedit: PV orang lain hanya boleh diubah pemegang hak 7."""
@@ -134,28 +151,55 @@ class PaymentVoucher(AccountsController):
 		tr_item = frappe.db.get_value(
 			"Temporary Receipt Item",
 			{"name": row.tr_detail, "parent": row.temporary_receipt},
-			["so_detail", "item_code", "description", "tr_cost"],
+			["so_detail", "description"],
 			as_dict=True,
 			for_update=True,
 		)
 		if not tr_item:
 			frappe.throw(_("Row {0}: Use Get TR Items to select the TR item").format(row.idx))
-		# Satu item TR boleh dicicil beberapa PV, asal totalnya tidak melebihi biaya TR
-		precision = row.precision("cost")
-		remaining = flt(tr_item.pop("tr_cost")) - get_paid_cost(row.tr_detail, self.name)
-		if flt(row.cost, precision) > flt(remaining, precision):
-			frappe.throw(
-				_("Row {0}: Cost exceeds the remaining TR amount {1}").format(
-					row.idx, fmt_money(remaining, currency=self.currency)
-				)
-			)
-		# Deskripsi boleh diubah user; nilai TR hanya dipakai kalau masih kosong, seperti FoxPro
-		if row.description:
-			tr_item.pop("description")
-		row.update(tr_item)
+		# Tidak ada plafon biaya: FoxPro colCost tidak punya Valid, dan so_post hanya
+		# menjumlah (trdtl.pv_cost += pv.cost) tanpa membandingkan ke tr_cost. Staf
+		# rutin menalangi lebih dulu, jadi PV memang boleh melebihi uang mukanya.
 		row.sales_order = tr.sales_order
 		row.job_no = tr.job_no
+		if not row.so_detail:
+			row.so_detail = tr_item.so_detail
+		self.set_so_item_values(row)
+		# Deskripsi boleh diubah user; nilai TR hanya dipakai kalau masih kosong, seperti FoxPro
+		if not row.description:
+			row.description = tr_item.description
 		return tr
+
+	def set_so_item_values(self, row):
+		"""Baris SO yang dibebani boleh lain dari baris SO milik baris TR-nya.
+
+		Padanan FoxPro colItem.Valid: itemnya harus milik SO yang sama dan
+		`sodtl.ntr` kosong atau sama dengan TR ini -- jadi satu uang muka bisa
+		dibelanjakan ke beberapa pos biaya, termasuk baris SO yang tidak punya TR.
+		"""
+		# Itemnya yang jadi acuan, seperti colItem di FoxPro: kalau user mengganti
+		# item, baris SO-nya ikut pindah. item_code unik per SO (dijaga
+		# validate_duplicate_item_code), jadi pasangannya tidak ambigu.
+		key = (
+			{"parent": row.sales_order, "item_code": row.item_code}
+			if row.item_code
+			else {"name": row.so_detail, "parent": row.sales_order}
+		)
+		so_item = frappe.db.get_value(
+			"Sales Order Item", key, ["name", "item_code", "custom_ntr"], as_dict=True, for_update=True
+		)
+		if not so_item:
+			frappe.throw(
+				_("Row {0}: Select an item of Sales Order {1}").format(row.idx, row.sales_order)
+			)
+		if so_item.custom_ntr and so_item.custom_ntr != row.temporary_receipt:
+			frappe.throw(
+				_("Row {0}: Item {1} belongs to TR {2}").format(
+					row.idx, so_item.item_code, so_item.custom_ntr
+				)
+			)
+		row.so_detail = so_item.name
+		row.item_code = so_item.item_code
 
 	def on_submit(self):
 		self.update_linked_documents()
@@ -225,8 +269,12 @@ class PaymentVoucher(AccountsController):
 		return entries
 
 	def update_linked_documents(self):
-		for row in self.items:
-			update_tr_item(row.tr_detail)
+		# FoxPro so_post memisahkan dua tulisan balik: trdtl dikunci ke baris TR
+		# (left(ntr,6)+nu), sedangkan sodtl dikunci ke pv.order + pv.itemcode.
+		for tr_detail in {row.tr_detail for row in self.items}:
+			update_tr_item(tr_detail)
+		for so_detail in {row.so_detail for row in self.items if row.so_detail}:
+			update_so_item(so_detail)
 		for name in {row.temporary_receipt for row in self.items}:
 			update_tr_totals(name, self.name)
 
@@ -261,54 +309,75 @@ def get_sales_order_cost_centers(names):
 	return {row.name: row.cost_center for row in rows}
 
 
-def get_paid_cost(tr_detail, exclude_pv=None):
-	"""Biaya yang sudah dibebankan ke satu item TR oleh PV lain yang sudah submit."""
-	filters = {"tr_detail": tr_detail, "docstatus": 1}
-	if exclude_pv:
-		filters["parent"] = ["!=", exclude_pv]
-	rows = frappe.get_all("Payment Voucher Item", filters=filters, fields=["cost"])
-	return sum(flt(d.cost) for d in rows)
+def get_latest_pv(payments):
+	"""Untuk yang dicicil beberapa PV, yang dicap adalah PV paling akhir menurut
+	tanggalnya -- bukan yang kebetulan terakhir disentuh."""
+	if not payments:
+		return None
+	return frappe.get_all(
+		"Payment Voucher",
+		filters={"name": ("in", [d.parent for d in payments])},
+		fields=["name", "transaction_date", "exchange_rate"],
+		order_by="transaction_date desc, creation desc",
+		limit=1,
+	)[0]
 
 
 def update_tr_item(tr_detail):
-	"""Recalculate PV values of a TR item and its Sales Order Item from submitted PVs."""
+	"""Nilai PV pada satu baris TR, dihitung ulang dari PV yang sudah submit.
+
+	Padanan so_post langkah 1: dikunci ke baris TR, akumulatif.
+	"""
 	payments = frappe.get_all(
 		"Payment Voucher Item",
 		filters={"tr_detail": tr_detail, "docstatus": 1},
 		fields=["parent", "cost"],
 	)
-	total = sum(flt(d.cost) for d in payments)
-	# Untuk item yang dicicil beberapa PV, yang dicap adalah PV paling akhir
-	# menurut tanggalnya -- bukan yang kebetulan terakhir disentuh
-	pv = None
-	if payments:
-		pv = frappe.get_all(
-			"Payment Voucher",
-			filters={"name": ("in", [d.parent for d in payments])},
-			fields=["name", "transaction_date", "exchange_rate"],
-			order_by="transaction_date desc, creation desc",
-			limit=1,
-		)[0]
-	pv_no = pv.name if pv else None
-
+	pv = get_latest_pv(payments)
 	frappe.db.set_value(
 		"Temporary Receipt Item",
 		tr_detail,
-		{"pv_cost": total, "pv_no": pv_no, "pv_date": pv.transaction_date if pv else None},
+		{
+			"pv_cost": sum(flt(d.cost) for d in payments),
+			"pv_no": pv.name if pv else None,
+			"pv_date": pv.transaction_date if pv else None,
+		},
 	)
 
-	tr_item = frappe.db.get_value(
-		"Temporary Receipt Item", tr_detail, ["parent", "so_detail", "tr_cost"], as_dict=True
+
+def update_so_item(so_detail):
+	"""Biaya pada satu baris Sales Order, dihitung ulang dari PV yang sudah submit.
+
+	Padanan so_post langkah 3: dikunci ke `pv.order + pv.itemcode`, jadi baris SO
+	yang dibebani bisa berbeda dari baris SO milik baris TR-nya. Tanpa PV, nilainya
+	kembali ke baris TR yang mencap baris SO ini; kalau tidak ada TR sama sekali,
+	biayanya memang nol.
+	"""
+	payments = frappe.get_all(
+		"Payment Voucher Item",
+		filters={"so_detail": so_detail, "docstatus": 1},
+		fields=["parent", "cost"],
 	)
-	if tr_item.so_detail:
-		# Tanpa PV, biaya dan kurs kembali ke nilai TR
-		cost = total if pv else tr_item.tr_cost
-		kurs = (
-			pv.exchange_rate
-			if pv
-			else frappe.db.get_value("Temporary Receipt", tr_item.parent, "exchange_rate")
+	pv = get_latest_pv(payments)
+	if pv:
+		set_so_item(
+			so_detail,
+			sum(flt(d.cost) for d in payments),
+			{"custom_pv_no": pv.name, "custom_kurs": flt(pv.exchange_rate)},
 		)
-		set_so_item(tr_item.so_detail, cost, {"custom_pv_no": pv_no, "custom_kurs": flt(kurs)})
+		return
+
+	tr_item = frappe.db.get_value(
+		"Temporary Receipt Item", {"so_detail": so_detail}, ["parent", "tr_cost"], as_dict=True
+	)
+	kurs = (
+		frappe.db.get_value("Temporary Receipt", tr_item.parent, "exchange_rate") if tr_item else 1
+	)
+	set_so_item(
+		so_detail,
+		tr_item.tr_cost if tr_item else 0,
+		{"custom_pv_no": None, "custom_kurs": flt(kurs)},
+	)
 
 
 def update_tr_totals(name, pv=None):
@@ -322,7 +391,10 @@ def update_tr_totals(name, pv=None):
 	balance = flt(sum(flt(d.tr_cost) for d in rows) - total_pv, precision)
 	frappe.db.set_value("Temporary Receipt", name, {"total_pv": total_pv, "balance": balance})
 
-	if total_pv and not balance:
+	# Tanpa plafon biaya, PV boleh melebihi uang muka dan saldonya jadi negatif.
+	# Jurnal penutup TR sudah menangani selisih negatif (debit/kredit dibalik),
+	# jadi penutupan otomatis ikut saldo <= 0, bukan tepat nol.
+	if total_pv and balance <= 0:
 		close_tr(name, pv)
 	elif pv:
 		reopen_tr(name, pv)
@@ -429,8 +501,8 @@ def get_tr_items(staff, currency, company):
 		fields=["name", "parent", "so_detail", "item_code", "description", "tr_cost", "pv_cost"],
 		order_by="parent, idx",
 	)
-	# Item yang sudah dibayar sebagian masih bisa diambil sebesar sisanya
-	rows = [d for d in rows if flt(d.tr_cost) - flt(d.pv_cost) > 0]
+	# FoxPro colNtr tidak menyaring baris TR berdasarkan sisa: tanpa plafon biaya,
+	# baris yang sudah terpakai pun masih boleh dibebani lagi
 	if not rows:
 		return []
 
@@ -446,9 +518,38 @@ def get_tr_items(staff, currency, company):
 			"item_code": d.item_code,
 			"description": d.description,
 			"job_no": job_nos[d.parent],
-			"cost": flt(d.tr_cost) - flt(d.pv_cost),
+			"cost": (flt(d.tr_cost) - flt(d.pv_cost)) or flt(d.tr_cost),
 			"expense_account": get_item_expense_account(d.item_code, company) if d.item_code else None,
 			"cost_center": cost_centers.get(sales_orders[d.parent]) or default_cost_center,
 		}
 		for d in rows
 	]
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def pv_item_query(doctype, txt, searchfield, start, page_len, filters):
+	"""Item yang boleh dibebani satu baris PV.
+
+	Padanan FoxPro colItem.Valid: item milik SO baris itu, dan `sodtl.ntr` kosong
+	atau sama dengan TR baris itu.
+	"""
+	frappe.has_permission("Payment Voucher", "write", throw=True)
+	return frappe.db.sql(
+		"""
+		select item_code, description
+		from `tabSales Order Item`
+		where parent = %(sales_order)s
+			and (ifnull(custom_ntr, '') = '' or custom_ntr = %(temporary_receipt)s)
+			and (item_code like %(txt)s or description like %(txt)s)
+		order by idx
+		limit %(start)s, %(page_len)s
+		""",
+		{
+			"sales_order": filters.get("sales_order"),
+			"temporary_receipt": filters.get("temporary_receipt"),
+			"txt": f"%{txt}%",
+			"start": start,
+			"page_len": page_len,
+		},
+	)

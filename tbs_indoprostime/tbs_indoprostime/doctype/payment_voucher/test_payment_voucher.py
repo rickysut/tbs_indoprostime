@@ -168,9 +168,9 @@ class TestPaymentVoucher(FrappeTestCase):
 	def test_one_pv_per_tr_item(self):
 		"""PV kedua atas item TR yang sudah lunas ditolak.
 
-		Berbeda dari FoxPro, app ini mengizinkan cicilan PV selama totalnya
-		tidak melebihi biaya TR. Karena PV pertama di sini melunasi seluruhnya,
-		TR-nya ikut ditutup dan PV kedua tertolak di guard status TR.
+		Bukan karena plafon biaya -- FoxPro tidak punya plafon dan app ini juga
+		tidak lagi. PV pertama di sini melunasi seluruhnya, TR-nya ikut ditutup,
+		dan PV kedua tertolak di guard status TR.
 		"""
 		so = self.make_sales_order(self.divisions[0], 400000)
 		tr = self.make_paid_tr(so)
@@ -187,7 +187,11 @@ class TestPaymentVoucher(FrappeTestCase):
 		self.assertIn("must be paid and not cancelled or posted", str(caught.exception))
 
 	def test_get_tr_items_hides_item_with_pv(self):
-		"""Item yang sudah ber-PV tidak ditawarkan lagi."""
+		"""Item yang sudah ber-PV tidak ditawarkan lagi.
+
+		Bukan karena disaring dari sisa biaya, melainkan karena TR-nya sudah
+		tertutup dan get_tr_items hanya menawarkan TR yang belum posted.
+		"""
 		so = self.make_sales_order(self.divisions[0], 300000)
 		tr = self.make_paid_tr(so)
 		rows = [
@@ -404,3 +408,83 @@ class TestPaymentVoucher(FrappeTestCase):
 		self.assertEqual(len(entries), 2)
 		for entry in entries:
 			self.assertEqual(entry.custom_job_no, job_no)
+
+	def test_pv_cost_may_exceed_tr_cost(self):
+		"""FoxPro colCost tidak punya Valid: staf boleh menalangi lebih dulu."""
+		so = self.make_sales_order(self.divisions[0], 500000)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		rows[0]["cost"] = 1250000
+
+		pv = self.make_pv(rows).insert()
+		pv.submit()
+
+		tr.reload()
+		self.assertEqual(flt(tr.total_pv), 1250000.0)
+		self.assertEqual(flt(tr.balance), -750000.0)
+		# Saldo negatif tetap menutup TR: jurnal penutupnya sudah bisa membalik selisih
+		self.assertTrue(tr.posted_date)
+		self.assertEqual(tr.closed_by_pv, pv.name)
+
+	def test_one_tr_line_split_across_two_so_items(self):
+		"""Satu uang muka dibelanjakan ke dua pos biaya, seperti so_post FoxPro."""
+		other_item = frappe.get_all(
+			"Item", filters={"disabled": 0, "name": ["!=", self.item_code]}, pluck="name", limit=1
+		)[0]
+		so = self.make_sales_order(self.divisions[0], 500000)
+		# Baris kedua ditambahkan setelah TR dibuat, supaya baris itu memang tidak
+		# punya TR sama sekali -- persis kasus FoxPro AC106/AC073 pada PV 051205
+		tr = self.make_paid_tr(so)
+		so.reload()
+		so.append(
+			"items",
+			{
+				"item_code": other_item,
+				"qty": 1,
+				"rate": 400000,
+				"delivery_date": nowdate(),
+			},
+		)
+		so.save()
+		second_row = so.items[1].name
+
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		self.assertEqual(len(rows), 1)
+		split = [dict(rows[0], cost=300000), dict(rows[0], cost=200000)]
+
+		pv = self.make_pv(split)
+		pv.items[1].item_code = other_item
+		pv.insert()
+
+		# Baris TR yang sama dipakai dua kali, baris SO-nya yang harus berbeda
+		self.assertEqual(pv.items[0].tr_detail, pv.items[1].tr_detail)
+		self.assertNotEqual(pv.items[0].so_detail, pv.items[1].so_detail)
+		self.assertEqual(pv.items[1].so_detail, second_row)
+
+		pv.submit()
+		self.assertEqual(
+			flt(frappe.db.get_value("Sales Order Item", second_row, "custom_cost")), 200000.0
+		)
+
+	def test_so_item_cannot_be_in_two_pvs(self):
+		"""Padanan FoxPro: "<order> <item> exist in PV #<number>"."""
+		so = self.make_sales_order(self.divisions[0], 500000)
+		tr = self.make_paid_tr(so)
+		rows = [
+			d
+			for d in get_tr_items(self.staff, self.currency, self.company)
+			if d["temporary_receipt"] == tr.name
+		]
+		self.make_pv([dict(rows[0], cost=100000)]).insert()
+
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self.make_pv([dict(rows[0], cost=100000)]).insert()
+		self.assertIn("already exists in PV", str(caught.exception))

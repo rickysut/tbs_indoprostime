@@ -1,8 +1,10 @@
 // Nilainya diturunkan dari TR. Sama dengan read_only di payment_voucher_item.json,
 // dipasang ulang di sini supaya tetap terkunci walau DocType di site belum ter-sync.
-// User hanya boleh mengubah cost, description, cost center dan expense account --
+// User boleh mengubah cost, description, cost center, expense account dan item --
 // akun biayanya diisi otomatis, tapi tetap bisa dikoreksi kalau default-nya kosong.
-const DERIVED_ITEM_FIELDS = ["temporary_receipt", "sales_order", "item_code", "job_no"];
+// item_code sengaja tidak dikunci: seperti colItem di FoxPro, satu uang muka boleh
+// dibelanjakan ke baris SO lain pada SO yang sama.
+const DERIVED_ITEM_FIELDS = ["temporary_receipt", "sales_order", "job_no"];
 
 frappe.ui.form.on("Payment Voucher", {
 	setup(frm) {
@@ -12,6 +14,18 @@ frappe.ui.form.on("Payment Voucher", {
 		frm.set_query("expense_account", "items", () => ({
 			filters: { is_group: 0, company: frm.doc.company, root_type: "Expense" },
 		}));
+		// Padanan colItem.Valid FoxPro: item harus milik SO baris itu, dan baris SO-nya
+		// belum dicap TR lain
+		frm.set_query("item_code", "items", (doc, cdt, cdn) => {
+			const row = locals[cdt][cdn];
+			return {
+				query: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.pv_item_query",
+				filters: {
+					sales_order: row.sales_order,
+					temporary_receipt: row.temporary_receipt,
+				},
+			};
+		});
 	},
 
 	onload(frm) {
@@ -135,8 +149,9 @@ function pick_tr_items(frm) {
 		method: "tbs_indoprostime.tbs_indoprostime.doctype.payment_voucher.payment_voucher.get_tr_items",
 		args: { staff: frm.doc.staff, currency: frm.doc.currency, company: frm.doc.company },
 		callback({ message }) {
-			const taken = (frm.doc.items || []).map((row) => row.tr_detail);
-			const rows = (message || []).filter((row) => !taken.includes(row.tr_detail));
+			// Tidak menyaring yang sudah diambil: satu baris TR boleh dipakai beberapa
+			// baris PV, lalu itemnya diganti masing-masing
+			const rows = message || [];
 			if (!rows.length) {
 				frappe.msgprint(__("No outstanding TR items"));
 				return;
