@@ -30,7 +30,7 @@ def execute():
 					"label": "Job Currency",
 					"fieldtype": "Link",
 					"options": "Currency",
-					"insert_after": "custom_invoice_type",
+					"insert_after": "currency",
 					"no_copy": 1,
 					"description": (
 						"Valas harga job. Kalau berbeda dari valas invoice, "
