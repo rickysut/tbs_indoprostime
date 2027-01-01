@@ -459,6 +459,23 @@ class CustomSalesOrder(SalesOrder):
 		if message:
 			frappe.throw(message, title=_("Open SO Limit"))
 
+	def validate_currency(self):
+		"""Tidak memeriksa valas akun piutang pelanggan.
+
+		Sales Order di app ini selalu bervalas perusahaan: valas disimpan per baris
+		(`custom_valas`), bukan di header. Pemeriksaan bawaan membandingkan valas
+		header dengan akun piutang pelanggan, dan `party.py get_party_account`
+		mengambil akun itu dari jurnal yang sudah ada. Jadi begitu seorang pelanggan
+		pernah ditagih USD, seluruh Sales Order-nya ikut tertolak -- 1.055 invoice
+		USD di data 2025+.
+
+		Aman dilewati: Sales Order tidak membuat GL Entry. Komentar ERPNext di
+		`accounts_controller.validate_currency` sendiri menyebut akun GL memang
+		belum ada di level Sales Order. Sales Invoice dan Purchase Invoice tetap
+		memakai pemeriksaan bawaan.
+		"""
+		return
+
 	def validate(self):
 		self._check_open_so_limit()
 		self._check_locked_items()

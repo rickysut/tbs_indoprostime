@@ -94,79 +94,6 @@ def ensure_customer(code, log):
 	return name
 
 
-def ensure_party_account(customer, currency, company, log):
-	"""Akun piutang per valas di Customer, mekanisme standar ERPNext.
-
-	debit_to bawaan perusahaan ber-Rupiah, jadi invoice bervalas lain ditolak
-	("Party Account ... currency and document currency should be same") sampai
-	Customer-nya punya baris Accounts yang akunnya sevalas.
-
-	Satu Customer hanya bisa punya satu akun per perusahaan. Pelanggan yang
-	menagih lebih dari satu valas -- 6 dari 360 di data 2025+ -- tidak tertampung.
-	"""
-	if currency == frappe.get_cached_value("Company", company, "default_currency"):
-		return True
-
-	doc = frappe.get_doc("Customer", customer)
-	# Billing currency: transaction_base.validate_currency_for_receivable_payable...
-	# menuntut akun piutang sevalas dengan default_currency Customer atau dengan
-	# valas perusahaan. Semua pelanggan hasil impor ber-default_currency Rupiah,
-	# jadi nilai itu sendiri bukan tanda apa-apa -- yang menentukan adalah invoice
-	# yang sudah ada. Satu Customer hanya bisa punya satu billing currency.
-	other = frappe.get_all(
-		"Sales Invoice",
-		filters={"customer": customer, "currency": ("!=", currency), "docstatus": ("<", 2)},
-		fields=["currency"],
-		limit=1,
-	)
-	if other:
-		log.append(
-			f"    LEWAT: {customer} sudah punya invoice ber-{other[0].currency}, "
-			f"{currency} tidak tertampung"
-		)
-		return False
-	if doc.default_currency != currency:
-		log.append(f"    {customer}: billing currency {doc.default_currency or '(kosong)'} -> {currency}")
-		doc.default_currency = currency
-
-	for row in doc.accounts:
-		if row.company == company:
-			if frappe.db.get_value("Account", row.account, "account_currency") == currency:
-				doc.save()
-				return True
-			log.append(
-				f"    LEWAT: {customer} sudah berakun {row.account} "
-				f"({currency} tidak tertampung, satu akun per perusahaan)"
-			)
-			return False
-
-	# Nama akun dan account_currency tidak selalu cocok di bagan akun ini
-	# (ACCOUNT RECEIVABLE (EUR) ber-account_currency USD), jadi yang dipakai
-	# account_currency, lalu nama hanya untuk memilih di antara yang sevalas.
-	candidates = frappe.get_all(
-		"Account",
-		filters={
-			"company": company,
-			"is_group": 0,
-			"account_type": "Receivable",
-			"account_currency": currency,
-			"freeze_account": ("!=", "Yes"),
-		},
-		pluck="name",
-		order_by="name",
-	)
-	preferred = [a for a in candidates if "ACCOUNT RECEIVABLE" in a.upper()]
-	account = (preferred or candidates or [None])[0]
-	if not account:
-		log.append(f"    LEWAT: tidak ada akun Receivable bervalas {currency} di {company}")
-		return False
-
-	doc.append("accounts", {"company": company, "account": account})
-	doc.save()
-	log.append(f"    {customer}: akun piutang {currency} diisi -> {account}")
-	return True
-
-
 def resolve_account(code, currency, company):
 	"""Akun ERPNext untuk kode GL FoxPro, disesuaikan ke valas yang diminta.
 
@@ -227,10 +154,6 @@ def build_invoice(hdr, lines, so, so_items, log):
 		log.append(f"    INV {number}: ditagih ke {customer}, order milik {so.customer}")
 
 	currency = (hdr.get("VALAS") or "IDR").strip() or "IDR"
-	if not ensure_party_account(customer, currency, so.company, log):
-		log.append(f"    LEWAT INV {number}: akun piutang {currency} tidak tersedia")
-		return None
-
 	si = frappe.new_doc("Sales Invoice")
 	si.company = so.company
 	si.customer = customer
@@ -247,6 +170,19 @@ def build_invoice(hdr, lines, so, so_items, log):
 	si.custom_job_currency = (hdr.get("VAL_JOB") or "").strip() or si.currency
 	si.custom_job_rate = flt(hdr.get("RATE_JOB")) or 1
 	si.remarks = MARKER.format(number=number)
+
+	# GLAR: akun piutang per invoice, kembaran GLAP di sisi vendor. Master Customer
+	# sengaja tidak disentuh -- baris Accounts di sana mengunci valas semua dokumen
+	# pelanggan itu, termasuk Sales Order yang header-nya selalu Rupiah.
+	# GLAR tidak selalu sevalas invoice-nya (2.112 invoice Rupiah memakai akun USD
+	# di data 2025+), jadi akunnya digeser lewat resolve_account.
+	glar = (hdr.get("GLAR") or "").strip()
+	if glar:
+		account = resolve_account(glar, currency, so.company)
+		if account:
+			si.debit_to = account
+		else:
+			log.append(f"    INV {number}: akun piutang {glar} bervalas {currency} tidak ada")
 
 	for line in lines:
 		item_code = line["ITEMCODE"].strip()
@@ -446,3 +382,42 @@ def submit_all(dry_run=False):
 	print(f"Draft: {len(names)} | submitted: {len(done)} | gagal: {len(failed)}")
 	for name, err in failed:
 		print(f"    GAGAL {name}: {err}")
+
+
+def reset_customer_accounts(dry_run=False):
+	"""Kembalikan master pelanggan yang sempat diubah loader ini.
+
+	Versi awal loader mengisi baris Accounts dan default_currency di Customer.
+	Itu keliru: baris Accounts mengunci valas semua dokumen pelanggan tersebut,
+	termasuk Sales Order yang header-nya selalu Rupiah di app ini, sehingga SO-nya
+	tidak bisa di-submit. Akun piutang kini diambil dari GLAR per invoice.
+
+	Invoice yang sudah submitted tidak terpengaruh: debit_to-nya sudah tersimpan
+	di dokumen masing-masing.
+	"""
+	company = frappe.defaults.get_user_default("Company") or frappe.get_all(
+		"Company", pluck="name", limit=1
+	)[0]
+	currency = frappe.get_cached_value("Company", company, "default_currency")
+
+	customers = frappe.get_all(
+		"Party Account",
+		filters={"parenttype": "Customer", "company": company},
+		fields=["parent", "account"],
+	)
+	touched = []
+	for row in customers:
+		if frappe.db.get_value("Account", row.account, "account_currency") == currency:
+			continue
+		doc = frappe.get_doc("Customer", row.parent)
+		doc.accounts = [d for d in doc.accounts if d.company != company]
+		if doc.default_currency != currency:
+			print(f"    {doc.name}: billing currency {doc.default_currency} -> {currency}")
+			doc.default_currency = currency
+		print(f"    {doc.name}: baris akun {row.account} dibuang")
+		doc.save()
+		touched.append(doc.name)
+
+	if dry_run:
+		frappe.db.rollback()
+	print(f"Pelanggan dikembalikan: {len(touched)}")

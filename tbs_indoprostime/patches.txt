@@ -35,3 +35,4 @@ tbs_indoprostime.patches.set_user_username_mandatory
 tbs_indoprostime.patches.add_invoice_type_field
 tbs_indoprostime.patches.add_invoice_job_currency
 tbs_indoprostime.patches.fix_reimbursement_account_type
+tbs_indoprostime.patches.hide_purchase_invoice_in_words

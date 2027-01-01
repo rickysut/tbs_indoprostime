@@ -332,3 +332,42 @@ def run(dry_run=False):
 	if created:
 		print("  " + ", ".join(created))
 	return {"created": created, "skipped": skipped}
+
+
+def post_all(dry_run=False):
+	"""POST semua Sales Order contoh yang masih draft.
+
+	POST di FoxPro = submit Sales Order di sini, dan `before_submit` memeriksa
+	enam syarat `TmbPost.Click`. SO yang belum memenuhinya dilaporkan apa adanya,
+	bukan dilewati diam-diam.
+
+	    bench --site indoprostime execute tbs_indoprostime.foxpro_so_sample.post_all
+	"""
+	names = frappe.get_all(
+		"Sales Order",
+		filters={"custom_notes": ("like", "%[FoxPro %"), "docstatus": 0},
+		fields=["name", "custom_notes"],
+		order_by="name",
+	)
+	done, failed = [], []
+	for so in names:
+		tag = so.custom_notes.split("[FoxPro ", 1)[1].split("]", 1)[0].strip()
+		savepoint = "post_" + so.name.replace("-", "_")
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = frappe.get_doc("Sales Order", so.name)
+			doc.submit()
+			done.append(so.name)
+			print(f"    POST {tag} ({so.name}) OK")
+			if dry_run:
+				frappe.db.rollback(save_point=savepoint)
+		except Exception as exc:
+			frappe.db.rollback(save_point=savepoint)
+			message = frappe.utils.strip_html(str(exc)).strip().splitlines()[0]
+			failed.append((tag, message))
+
+	print(f"\nDraft: {len(names)} | POST: {len(done)} | belum memenuhi syarat: {len(failed)}")
+	for tag, message in failed:
+		print(f"    {tag}: {message[:130]}")
+	if dry_run:
+		print("DRY RUN: semua dikembalikan.")
