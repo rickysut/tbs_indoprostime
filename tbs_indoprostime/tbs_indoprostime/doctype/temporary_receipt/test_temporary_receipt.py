@@ -50,7 +50,14 @@ class TestTemporaryReceipt(FrappeTestCase):
 		)
 		cls.gl_cash, cls.gl_tr = cash[0], cash[1]
 		cls.staff = frappe.get_all("Employee", filters={"status": "Active"}, pluck="name", limit=1)[0]
-		cls.customer = frappe.get_all("Customer", pluck="name", limit=1)[0]
+		# Billing currency harus kosong atau serupiah: Customer ber-default_currency
+		# valas asing menolak dokumen Rupiah (accounts_controller.validate_currency).
+		cls.customer = frappe.get_all(
+			"Customer",
+			filters={"default_currency": ("in", ["", None, cls.currency])},
+			pluck="name",
+			limit=1,
+		)[0]
 		# An SO may not carry the same item twice, so multi-row fixtures need
 		# distinct codes.
 		cls.item_codes = frappe.get_all("Item", filters={"disabled": 0}, pluck="name", limit=4)

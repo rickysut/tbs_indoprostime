@@ -40,7 +40,14 @@ class TestTRRefund(FrappeTestCase):
 			"Employee", filters={"status": "Active"}, pluck="name", limit=2
 		)
 		cls.staff = cls.staffs[0]
-		cls.customer = frappe.get_all("Customer", pluck="name", limit=1)[0]
+		# Billing currency harus kosong atau serupiah: Customer ber-default_currency
+		# valas asing menolak dokumen Rupiah (accounts_controller.validate_currency).
+		cls.customer = frappe.get_all(
+			"Customer",
+			filters={"default_currency": ("in", ["", None, cls.currency])},
+			pluck="name",
+			limit=1,
+		)[0]
 		cls.item_code = frappe.get_all("Item", filters={"disabled": 0}, pluck="name", limit=1)[0]
 		cls.division = frappe.get_all(
 			"Division", filters={"division_code": ["is", "set"]}, pluck="name", limit=1

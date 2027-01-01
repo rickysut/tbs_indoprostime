@@ -17,7 +17,14 @@ class TestSalesInvoiceType(FrappeTestCase):
 		super().setUpClass()
 		cls.company = frappe.get_all("Company", pluck="name", limit=1)[0]
 		cls.currency = frappe.get_cached_value("Company", cls.company, "default_currency")
-		cls.customer = frappe.get_all("Customer", pluck="name", limit=1)[0]
+		# Billing currency harus kosong atau serupiah: Customer ber-default_currency
+		# valas asing menolak dokumen Rupiah (accounts_controller.validate_currency).
+		cls.customer = frappe.get_all(
+			"Customer",
+			filters={"default_currency": ("in", ["", None, cls.currency])},
+			pluck="name",
+			limit=1,
+		)[0]
 		cls.items = frappe.get_all("Item", filters={"disabled": 0}, pluck="name", limit=2)
 		cls.division = frappe.get_all(
 			"Division", filters={"division_code": ["is", "set"]}, pluck="name", limit=1
