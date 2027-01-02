@@ -30,10 +30,31 @@ frappe.query_reports["IPT - Register Temporary Receipt"] = {
 			options: "Branch",
 		},
 		{
-			fieldname: "staff",
-			label: __("Staff"),
+			// Rentang kode staff, meniru seek startname / while staff <= endname
+			// di tr_reg.scx. Kosong keduanya = semua staff; isi sama persis = satu staff.
+			fieldname: "staff_from",
+			label: __("Staff From"),
 			fieldtype: "Link",
 			options: "Employee",
+		},
+		{
+			fieldname: "staff_to",
+			label: __("Staff To"),
+			fieldtype: "Link",
+			options: "Employee",
+		},
+		{
+			// "Start with TR no" / "End with TR no" di tr_reg.scx.
+			fieldname: "tr_from",
+			label: __("TR No From"),
+			fieldtype: "Link",
+			options: "Temporary Receipt",
+		},
+		{
+			fieldname: "tr_to",
+			label: __("TR No To"),
+			fieldtype: "Link",
+			options: "Temporary Receipt",
 		},
 		{
 			fieldname: "tr_type",

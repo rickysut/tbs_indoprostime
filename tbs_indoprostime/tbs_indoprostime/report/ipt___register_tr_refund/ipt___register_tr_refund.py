@@ -26,6 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, format_date
 
+from tbs_indoprostime.tbs_indoprostime.utils.report_filters import staff_code, staff_range_label
 from tbs_indoprostime.tbs_indoprostime.utils.xlsx_report import HEADER_FILL, XlsxSheet
 
 NUMERIC_FIELDTYPES = ("Currency", "Float", "Int")
@@ -86,27 +87,6 @@ def _get_refunds(filters):
 		),
 		as_dict=True,
 	)
-
-
-def staff_code(employee):
-	"""Kode staff FoxPro milik satu Employee, untuk batas rentang."""
-	if not employee:
-		return None
-
-	code = frappe.db.get_value("Employee", employee, "employee_number")
-	if not code:
-		frappe.throw(_("Employee {0} has no Employee Number (staff code)").format(employee))
-
-	return code
-
-
-def _staff_range_label(filters):
-	start = staff_code(filters.staff_from)
-	end = staff_code(filters.staff_to)
-	if not start and not end:
-		return _("All")
-
-	return f"{start or _('First')} - {end or _('Last')}"
 
 
 def _build_rows(refunds):
@@ -249,7 +229,7 @@ def _build_workbook(filters, columns, data):
 	sheet.heading(_("Register TR Refund"))
 	sheet.meta(_("Period"), f"{format_date(filters.from_date)} - {format_date(filters.to_date)}")
 	sheet.meta(_("Division"), filters.division or _("All"))
-	sheet.meta(_("Staff"), _staff_range_label(filters))
+	sheet.meta(_("Staff"), staff_range_label(filters.staff_from, filters.staff_to))
 	sheet.meta(_("Currency"), filters.currency or _("All"))
 	sheet.meta(_("Status"), filters.status or _("All"))
 	sheet.blank()
