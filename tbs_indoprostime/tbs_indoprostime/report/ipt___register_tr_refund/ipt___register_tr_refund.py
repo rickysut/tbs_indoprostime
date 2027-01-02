@@ -9,8 +9,17 @@ filter `view`, sama seperti Register Temporary Receipt.
 
 Sumber datanya di FoxPro adalah `trhdr_recap` dan `trdtl_recap`; di sini
 DocType TR Refund dan TR Refund Item. Penyaringnya mengikuti form: rentang
-`written` (transaction_date), staff, dan divisi. FoxPro tidak punya penyaring
+`written` (transaction_date) dan rentang staff. FoxPro tidak punya penyaring
 status, jadi dokumen Cancelled tidak ikut kecuali Status dipilih sendiri.
+
+Staff disaring sebagai rentang dan laporannya diurut per staff, meniru
+`set order to staff` + `seek startname` + `while staff <= endname` di
+tr_recap_reg.scx. Yang dibandingkan adalah kode staff FoxPro, yang di ERPNext
+tersimpan di `Employee.employee_number` (CGK, GPR, YKI, ...), bukan nama
+dokumen Employee yang urutannya mengikuti urutan perekrutan.
+
+Filter Division di sini tambahan, bukan padanan: `txtDiv` di form FoxPro cuma
+di-set 'ALL' waktu init dan tidak pernah masuk ke ekspresi cetaknya.
 """
 
 import frappe
@@ -40,10 +49,16 @@ def _get_refunds(filters):
 
 	if filters.division:
 		conditions.append("rf.division = %(division)s")
-	if filters.staff:
-		conditions.append("rf.staff = %(staff)s")
 	if filters.currency:
 		conditions.append("rf.currency = %(currency)s")
+
+	# seek startname / while staff <= endname: rentang atas kode staff FoxPro.
+	staff_from = staff_code(filters.staff_from)
+	staff_to = staff_code(filters.staff_to)
+	if staff_from:
+		conditions.append("emp.employee_number >= %(staff_from_code)s")
+	if staff_to:
+		conditions.append("emp.employee_number <= %(staff_to_code)s")
 
 	if filters.status:
 		conditions.append("rf.docstatus = %(docstatus)s")
@@ -55,15 +70,43 @@ def _get_refunds(filters):
 		f"""
 		select
 			rf.name, rf.transaction_date, rf.division, rf.staff, rf.staff_name,
+			emp.employee_number as staff_code,
 			rf.currency, rf.exchange_rate, rf.total_tr, rf.total_pv, rf.balance,
 			rf.printed_date, rf.docstatus
 		from `tabTR Refund` rf
+		left join `tabEmployee` emp on emp.name = rf.staff
 		where {" and ".join(conditions)}
-		order by rf.division, rf.name
+		order by emp.employee_number, rf.name
 		""",
-		dict(filters, docstatus=DOCSTATUS_BY_STATUS.get(filters.status)),
+		dict(
+			filters,
+			docstatus=DOCSTATUS_BY_STATUS.get(filters.status),
+			staff_from_code=staff_from,
+			staff_to_code=staff_to,
+		),
 		as_dict=True,
 	)
+
+
+def staff_code(employee):
+	"""Kode staff FoxPro milik satu Employee, untuk batas rentang."""
+	if not employee:
+		return None
+
+	code = frappe.db.get_value("Employee", employee, "employee_number")
+	if not code:
+		frappe.throw(_("Employee {0} has no Employee Number (staff code)").format(employee))
+
+	return code
+
+
+def _staff_range_label(filters):
+	start = staff_code(filters.staff_from)
+	end = staff_code(filters.staff_to)
+	if not start and not end:
+		return _("All")
+
+	return f"{start or _('First')} - {end or _('Last')}"
 
 
 def _build_rows(refunds):
@@ -73,6 +116,7 @@ def _build_rows(refunds):
 			"tr_refund": rf.name,
 			"transaction_date": rf.transaction_date,
 			"staff": rf.staff,
+			"staff_code": rf.staff_code,
 			"staff_name": rf.staff_name,
 			"currency": rf.currency,
 			"exchange_rate": flt(rf.exchange_rate),
@@ -107,6 +151,7 @@ def _build_detail_rows(refunds):
 					"tr_refund": rf.name if first else None,
 					"transaction_date": rf.transaction_date if first else None,
 					"staff": rf.staff if first else None,
+					"staff_code": rf.staff_code if first else None,
 					"staff_name": rf.staff_name if first else None,
 					"status": STATUS_BY_DOCSTATUS.get(rf.docstatus) if first else None,
 					"temporary_receipt": item.temporary_receipt,
@@ -149,6 +194,7 @@ def _get_columns():
 		{"label": _("Refund No"), "fieldname": "tr_refund", "fieldtype": "Link", "options": "TR Refund", "width": 150},
 		{"label": _("Date"), "fieldname": "transaction_date", "fieldtype": "Date", "width": 95},
 		{"label": _("Staff"), "fieldname": "staff", "fieldtype": "Link", "options": "Employee", "width": 110},
+		{"label": _("Code"), "fieldname": "staff_code", "fieldtype": "Data", "width": 70},
 		{"label": _("Staff Name"), "fieldname": "staff_name", "fieldtype": "Data", "width": 150},
 		{"label": _("Currency"), "fieldname": "currency", "fieldtype": "Link", "options": "Currency", "width": 80},
 		{"label": _("Rate"), "fieldname": "exchange_rate", "fieldtype": "Float", "width": 90},
@@ -166,6 +212,7 @@ def _get_detail_columns():
 		{"label": _("Refund No"), "fieldname": "tr_refund", "fieldtype": "Link", "options": "TR Refund", "width": 150},
 		{"label": _("Date"), "fieldname": "transaction_date", "fieldtype": "Date", "width": 95},
 		{"label": _("Staff"), "fieldname": "staff", "fieldtype": "Link", "options": "Employee", "width": 110},
+		{"label": _("Code"), "fieldname": "staff_code", "fieldtype": "Data", "width": 70},
 		{"label": _("Staff Name"), "fieldname": "staff_name", "fieldtype": "Data", "width": 150},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 90},
 		{"label": _("TR No"), "fieldname": "temporary_receipt", "fieldtype": "Link", "options": "Temporary Receipt", "width": 140},
@@ -202,7 +249,7 @@ def _build_workbook(filters, columns, data):
 	sheet.heading(_("Register TR Refund"))
 	sheet.meta(_("Period"), f"{format_date(filters.from_date)} - {format_date(filters.to_date)}")
 	sheet.meta(_("Division"), filters.division or _("All"))
-	sheet.meta(_("Staff"), filters.staff or _("All"))
+	sheet.meta(_("Staff"), _staff_range_label(filters))
 	sheet.meta(_("Currency"), filters.currency or _("All"))
 	sheet.meta(_("Status"), filters.status or _("All"))
 	sheet.blank()

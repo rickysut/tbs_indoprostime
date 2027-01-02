@@ -24,8 +24,17 @@ frappe.query_reports["IPT - Register TR Refund"] = {
 			options: "Division",
 		},
 		{
-			fieldname: "staff",
-			label: __("Staff"),
+			// Rentang kode staff, meniru seek startname / while staff <= endname
+			// di tr_recap_reg.scx. Kosongkan keduanya untuk semua staff; isi sama
+			// persis untuk satu staff saja.
+			fieldname: "staff_from",
+			label: __("Staff From"),
+			fieldtype: "Link",
+			options: "Employee",
+		},
+		{
+			fieldname: "staff_to",
+			label: __("Staff To"),
 			fieldtype: "Link",
 			options: "Employee",
 		},
